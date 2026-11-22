@@ -13,6 +13,7 @@
 	import { visibilityLabel } from '$lib/visibility';
 	import { captureStack, playIntoStack, hasPending } from '$lib/motion/stack-transition';
 	import { entrance } from '$lib/motion/entrance';
+	import { motionContext } from '$lib/motion/live.svelte';
 	import OwnerBar from '$lib/components/OwnerBar.svelte';
 
 	import ProfileModal from '$lib/components/ProfileModal.svelte';
@@ -627,7 +628,11 @@
 		</p>
 	{/if}
 
-	<ul class="collections" class:reordering>
+	<!--
+		`jiggling` is the customiser previewing the shake: the motion alone, with
+		none of reorder mode's dragging attached.
+	-->
+	<ul class="collections" class:reordering class:jiggling={motionContext.jiggling && !reordering}>
 		<!--
 			The tile appears on the click, not on the reply.
 
@@ -1187,24 +1192,30 @@
 	 * frame and flicker. `rotate` is a separate property that composes with both,
 	 * so nothing has to know about anything else. It also runs on the compositor.
 	 */
+	/* Angle and period are tunable; the layout sets both on the root. */
 	@keyframes jiggle {
 		0%,
 		100% {
-			rotate: -0.7deg;
+			rotate: calc(var(--jiggle-angle, 0.7deg) * -1);
 		}
 		50% {
-			rotate: 0.7deg;
+			rotate: var(--jiggle-angle, 0.7deg);
 		}
 	}
 
+	.collections.reordering li,
+	.collections.jiggling li {
+		animation: jiggle var(--jiggle-period, 0.28s) ease-in-out infinite;
+	}
+
 	.collections.reordering li {
-		animation: jiggle 0.28s ease-in-out infinite;
 		cursor: grab;
 	}
 
 	/* Each tile out of step with its neighbours, or the row pulses as one object. */
-	.collections.reordering li:nth-child(even) {
-		animation-delay: -0.14s;
+	.collections.reordering li:nth-child(even),
+	.collections.jiggling li:nth-child(even) {
+		animation-delay: calc(var(--jiggle-period, 0.28s) * -0.5);
 	}
 
 	.collections.reordering li:active {
@@ -1297,8 +1308,12 @@
 	/* Hovering pushes the pile further apart along the angles it already has. */
 	.stack-link:hover .layer,
 	.stack-link:focus-visible .layer {
-		transform: translate3d(calc(var(--dx) * 2.4), calc(var(--dy) * 2.4), 0)
-			rotate(calc(var(--rot) * 1.5));
+		transform: translate3d(
+				calc(var(--dx) * var(--spread, 2.4)),
+				calc(var(--dy) * var(--spread, 2.4)),
+				0
+			)
+			rotate(calc(var(--rot) * var(--spread-turn, 1.5)));
 	}
 
 	.card :global(.frame) {
