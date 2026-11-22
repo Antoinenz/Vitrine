@@ -39,10 +39,13 @@ export function canHover(): boolean {
 	return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 }
 
-/** Motion timings, mirroring the CSS custom properties in `layout.css`. */
+/**
+ * The house curves, for motion that is not tunable.
+ *
+ * Durations and the tunable curves live in `tuning.ts` and are read from
+ * `motion` at call time; see the motion customiser.
+ */
 export const MOTION = {
-	hover: 0.4,
-	transition: 0.62,
 	ease: 'power3.out',
 	easeInOut: 'power2.inOut'
 } as const;

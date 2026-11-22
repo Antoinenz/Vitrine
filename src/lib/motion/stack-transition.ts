@@ -1,4 +1,5 @@
 import { gsap, Flip, prefersReducedMotion, MOTION } from './gsap';
+import { motion } from './live.svelte';
 import { getStackHandle } from './stack-hover';
 
 /**
@@ -48,16 +49,14 @@ const MAX_AGE_MS = 2500;
  */
 const DECODE_TIMEOUT_MS = 800;
 
-/**
- * Quick enough to feel responsive, and eased without overshoot.
- *
+/*
+ * The flight's length and curve are `motion.flight` and `motion.flightEase`,
+ * tunable in the customiser. The default curve is eased without overshoot:
  * `back.out` pushed the photographs past their destination and settled back,
  * which read as a wobble against the grid they were landing in — the target is
  * a fixed rectangle, so anything that overshoots it looks like a mistake rather
- * than momentum.
+ * than momentum. The customiser offers it anyway; it is the operator's call.
  */
-const DURATION = 0.5;
-const ARRIVE_EASE = 'power3.out';
 
 interface Ghost {
 	el: HTMLElement;
@@ -343,6 +342,10 @@ async function play(
 	await Promise.all(pairs.map(({ target }) => whenDecoded(target, DECODE_TIMEOUT_MS)));
 
 	const timeline = gsap.timeline({ onComplete: () => state.layer.remove() });
+	// Read once, so a slider moved mid-flight cannot pull the fades out of step
+	// with the flight they belong to.
+	const flight = motion.flight;
+	const flightEase = motion.flightEase;
 
 	for (const { ghost, target } of pairs) {
 		/**
@@ -352,8 +355,8 @@ async function play(
 		 */
 		const destination = target.querySelector<HTMLElement>('.frame') ?? target;
 		const tween = Flip.fit(ghost.el, destination, {
-			duration: DURATION,
-			ease: ARRIVE_EASE,
+			duration: flight,
+			ease: flightEase,
 			scale: true,
 			absolute: true
 		});
@@ -362,14 +365,19 @@ async function play(
 
 	// The real photograph appears just before its ghost dissolves, so there is
 	// never a frame showing neither.
-	timeline.to(matched, { opacity: 1, duration: 0.18 }, DURATION * 0.6);
+	timeline.to(matched, { opacity: 1, duration: 0.18 }, flight * 0.6);
 	timeline.to(
 		state.ghosts.map((g) => g.el),
 		{ opacity: 0, duration: 0.16 },
-		DURATION * 0.72
+		flight * 0.72
 	);
 	if (rest.length) {
-		timeline.to(rest, { opacity: 1, duration: 0.3, stagger: 0.025 }, DURATION * 0.5);
+		// The rest cascade a little tighter than a grid appearing on its own.
+		timeline.to(
+			rest,
+			{ opacity: 1, duration: 0.3, stagger: motion.stagger * 0.625 },
+			flight * 0.5
+		);
 	}
 
 	await timeline.then();
@@ -403,8 +411,8 @@ export function revealGrid(gridEl: HTMLElement): void {
 
 	gsap.fromTo(
 		figures,
-		{ opacity: 0, y: 12 },
-		{ opacity: 1, y: 0, duration: 0.5, ease: MOTION.ease, stagger: 0.04 }
+		{ opacity: 0, y: motion.rise * 1.2 },
+		{ opacity: 1, y: 0, duration: 0.5, ease: MOTION.ease, stagger: motion.stagger }
 	);
 }
 

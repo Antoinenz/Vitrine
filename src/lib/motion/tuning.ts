@@ -146,7 +146,7 @@ export const SPECS = {
 		kind: 'ease',
 		group: 'cursor',
 		label: 'Follow curve',
-		help: 'The shape of that catch-up.',
+		help: 'The shape of the tilt and lift catching up.',
 		default: 'power3.out'
 	},
 	perspective: {
