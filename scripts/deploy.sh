@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds here and publishes to production: container 114 (`web`) on akl-104.
+# Builds on the build host and publishes to production: container 114 (`web`)
+# on akl-104. `BUILD_HOST=local` builds on this machine instead.
 #
 # The container has no route of its own from this machine, so everything goes
 # through the Proxmox host: `ssh akl-104`, then `pct exec 114`. Override with
@@ -21,28 +22,39 @@ APP=/home/vitrine/gallery
 PUBLIC=https://gallery.tachyon-studios.com
 
 cd "$(dirname "$0")/.."
-export NVM_DIR="$HOME/.nvm"
-# shellcheck disable=SC1091
-. "$NVM_DIR/nvm.sh" && nvm use >/dev/null
 
 if [ -n "$(git status --porcelain)" ]; then
 	echo "Working tree is dirty; commit first so prod is a known revision." >&2
 	exit 1
 fi
 
-echo "Building $(git rev-parse --short HEAD)…"
-npm run build >/dev/null
+# Built to a file first, never piped straight to the container: a build that
+# fails halfway must stop here, not ship whatever part of the stream arrived.
+BUNDLE=$(mktemp /tmp/vitrine-bundle-XXXXXX.tar)
+trap 'rm -f "$BUNDLE"' EXIT
+
+if [ "${BUILD_HOST:-}" = local ]; then
+	echo "Building $(git rev-parse --short HEAD) here…"
+	export NVM_DIR="$HOME/.nvm"
+	# shellcheck disable=SC1091
+	. "$NVM_DIR/nvm.sh" && nvm use >/dev/null
+	npm run build >/dev/null
+	tar -cf "$BUNDLE" build drizzle package.json package-lock.json
+else
+	# The default: on the build host, from the pushed commit. See remote.sh.
+	scripts/remote.sh build > "$BUNDLE"
+fi
+tar -tf "$BUNDLE" build/index.js >/dev/null
 
 # Runs a script inside the container as root.
 ct() { ssh -o BatchMode=yes "$HOST" "sudo -n pct exec $CT -- bash -s"; }
 
 echo "Shipping to $HOST/CT $CT…"
-tar -c --owner=0 --group=0 build drizzle package.json package-lock.json \
-	| ssh -o BatchMode=yes "$HOST" "sudo -n pct exec $CT -- bash -c '
+ssh -o BatchMode=yes "$HOST" "sudo -n pct exec $CT -- bash -c '
 		set -e
 		rm -rf /tmp/vitrine-stage && mkdir /tmp/vitrine-stage
 		tar -x -C /tmp/vitrine-stage --no-same-owner
-		chown -R vitrine:vitrine /tmp/vitrine-stage'"
+		chown -R vitrine:vitrine /tmp/vitrine-stage'" < "$BUNDLE"
 
 ct <<EOF
 set -euo pipefail
@@ -61,6 +73,7 @@ as cp -r \$S/drizzle drizzle.new
 as cp -r \$S/build build-new
 rm -rf drizzle && mv drizzle.new drizzle
 rm -rf build-prev && mv build-prod build-prev && mv build-new build-prod
+rm -rf \$S
 
 systemctl restart vitrine
 for _ in \$(seq 1 30); do
