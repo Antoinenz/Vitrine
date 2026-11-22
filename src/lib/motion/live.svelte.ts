@@ -32,6 +32,9 @@ export const motionContext = $state({
 	panelOpen: false
 });
 
+// A plain Set on purpose: who is listening is bookkeeping, not state, and
+// making it reactive would have every subscription re-run effects.
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
 const listeners = new Set<() => void>();
 
 /**
@@ -49,6 +52,24 @@ export function onMotionChange(listener: () => void): () => void {
 
 function notify() {
 	for (const listener of listeners) listener();
+}
+
+/**
+ * The values last saved, which is what Discard returns to and what decides
+ * whether there is anything unsaved.
+ */
+export const savedMotion: MotionValues = $state({ ...DEFAULTS });
+
+/** Adopts the gallery's stored values, on load and after a save. */
+export function loadMotion(values: MotionValues): void {
+	if (!browser) return;
+	Object.assign(savedMotion, values);
+	applyMotion(values);
+}
+
+/** True when what is on screen is not what is saved. */
+export function motionDirty(): boolean {
+	return (Object.keys(savedMotion) as MotionKey[]).some((key) => motion[key] !== savedMotion[key]);
 }
 
 /** Replaces every value at once: on load, and on reset or discard. */

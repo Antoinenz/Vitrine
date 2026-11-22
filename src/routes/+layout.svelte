@@ -6,9 +6,58 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { cancelTransition } from '$lib/motion/stack-transition';
+	import MotionPanel from '$lib/components/MotionPanel.svelte';
+	import { browser } from '$app/environment';
+	import { onMount } from 'svelte';
+	import { loadMotion, motion, motionContext, setMotionContext } from '$lib/motion/live.svelte';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
+
+	const PANEL_KEY = 'vitrine:motion-panel-open';
+
+	/**
+	 * The gallery's motion values, adopted before any page below mounts.
+	 *
+	 * Here, in the layout's own setup, because children mount after it: a
+	 * collection's stacks bind their hover on mount and must find the stored
+	 * values already in place, not the defaults.
+	 *
+	 * Once, not on every load. The root load reruns on each navigation, and
+	 * re-adopting then would throw away whatever the owner is mid-way through
+	 * tuning every time they click into a collection to try it.
+	 */
+	// svelte-ignore state_referenced_locally
+	loadMotion(data.motion);
+
+	$effect.pre(() => {
+		setMotionContext({ managing: data.isOwner });
+	});
+
+	/**
+	 * The panel stays open across reloads, as devtools does.
+	 *
+	 * Restored after mount rather than during setup: the server rendered no
+	 * panel, and opening it before hydration would make the first client render
+	 * disagree with the markup it is meant to adopt.
+	 */
+	onMount(() => {
+		if (data.isOwner && sessionStorage.getItem(PANEL_KEY) === '1') {
+			setMotionContext({ panelOpen: true });
+		}
+	});
+	$effect(() => {
+		if (motionContext.panelOpen) sessionStorage.setItem(PANEL_KEY, '1');
+		else sessionStorage.removeItem(PANEL_KEY);
+	});
+
+	/**
+	 * The values CSS needs, as custom properties on the root.
+	 *
+	 * From the server's data during SSR, so the first paint is already right,
+	 * and from the live values in the browser, so a slider moves them.
+	 */
+	const m = $derived(browser ? motion : data.motion);
 
 	/**
 	 * Drops a captured transition when we land somewhere that cannot play it.
@@ -56,7 +105,15 @@
 	Still suppressed under `/admin`, which is now only the photo workbench —
 	the last piece of the old panel, and the last thing left to bring inline.
 -->
-<div class="root" style:--color-accent={data.accentColor ?? undefined}>
+<div
+	class="root"
+	style:--color-accent={data.accentColor ?? undefined}
+	style:--duration-hover="{m.settle * 1000}ms"
+	style:--spread={m.spread}
+	style:--spread-turn={m.spreadTurn}
+	style:--jiggle-angle="{m.jiggle}deg"
+	style:--jiggle-period="{m.jigglePeriod}s"
+>
 	<div class="page">
 		{@render children()}
 	</div>
@@ -71,6 +128,9 @@
 	-->
 	{#if data.isOwner}
 		<UploadOverlay />
+		{#if motionContext.panelOpen}
+			<MotionPanel />
+		{/if}
 	{/if}
 
 	{#if !page.url.pathname.startsWith('/admin')}
