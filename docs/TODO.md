@@ -17,13 +17,22 @@ measured, not guessed.
 
 ## Next
 
-- [ ] **Admin UI overhaul** — planned in
-      [design/admin-ui.md](design/admin-ui.md). Stages 1 and 2 are done and
-      deployed: the trash, and creating and renaming in place. Stage 1 was:
-      discard, restore, purge on a thirty-day retention, and one enforced
-      reader for the collections table. Next is **stage 2, inline create and
-      rename** — the File Explorer text gesture — then the context menu,
-      reorder, and photo selection.
+- [x] ~~**Admin UI overhaul**~~ — stages 1–5 of
+      [design/admin-ui.md](design/admin-ui.md) are done and deployed: the trash,
+      creating and renaming in place, the context menu and visibility, reorder,
+      and photo selection with the bulk-action ribbon.
+
+- [ ] **The motion customiser** — the devtools-style panel for tuning how the
+      cursor, animations and clicks feel, with an export of the tuned values as
+      shipped defaults. Its refactor (motion values read at call time instead
+      of captured at module load) is also what makes quieter motion in
+      management mode possible. See
+      [design/admin-ui.md](design/admin-ui.md#the-motion-customiser).
+
+- [ ] **Properties, folded in.** The context menu's "Properties" still opens
+      the old `/admin/collections/[id]` page. Description, address, password,
+      metadata fields and download settings should move into the gallery, and
+      the route go. Needs a design conversation first.
 
 - [ ] **Uploading needs failure handling** before anyone else can be told to run
       this. It is the weakest part of the app and the one most likely to lose
