@@ -36,6 +36,15 @@ npm test                     # both
 
 The unit suite pins `DATA_DIR` to a scratch directory itself, so running it can never touch your development data. The e2e suite builds the app and serves it on port 4173 against a fresh temporary install, seeded over HTTP by `e2e/global-setup.ts`.
 
+### On another machine
+
+```sh
+scripts/remote.sh test       # both suites, on the build host, for the pushed HEAD
+npm run deploy               # builds there too, then publishes
+```
+
+A full build and the e2e suite want a few minutes of every core. On a small machine shared with other work — the Raspberry Pi this is developed on — they starve everything else and time out unrelated test hooks, which reads as flakiness in code that is fine. `scripts/remote.sh` runs the same thing on `BUILD_HOST` (default `antoine-lenovo-server`) from a fresh clone of the pushed commit, at low priority, in one throwaway directory that also holds its own Node and test browser and is deleted on exit. The commit must be pushed: what gets tested or shipped is then always a commit anyone can name. `BUILD_HOST=local npm run deploy` builds here instead.
+
 Two conventions worth knowing before adding tests:
 
 **Authentication is tested through a browser, never through `request`.** A shipped bug set the session cookie `Secure` unconditionally, so over plain HTTP the browser silently discarded it and sign-in looped back to the form with no error. Every test at the time passed, because an HTTP client that stores the cookie itself is free to ignore `Secure`. Only a real browser enforces it.

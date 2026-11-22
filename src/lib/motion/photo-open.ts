@@ -1,4 +1,5 @@
 import { gsap, prefersReducedMotion, MOTION } from './gsap';
+import { motion } from './live.svelte';
 
 /**
  * The photograph's journey from the grid into the viewer.
@@ -99,7 +100,7 @@ export function playPhotoOpen(imageEl: HTMLImageElement): boolean {
 			x: 0,
 			y: 0,
 			scale: 1,
-			duration: MOTION.transition * 0.6,
+			duration: motion.photoOpen,
 			ease: MOTION.ease,
 			/**
 			 * Handed back to the stylesheet on arrival. The element's `transform` is

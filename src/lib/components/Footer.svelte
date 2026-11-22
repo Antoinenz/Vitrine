@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { motionContext, setMotionContext } from '$lib/motion/live.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { findLicence, DEFAULT_LICENCE } from '$lib/licences';
@@ -81,6 +82,15 @@
 				<!-- Settings live here because what they edit is here: the footer's
 				     note, its links, and the legal pages it advertises. -->
 				<a href={resolve('/settings')}>Site settings</a>
+				<!-- Every page, because every page moves: the panel is tuned by
+				     clicking around the gallery with it open. -->
+				<button
+					type="button"
+					aria-pressed={motionContext.panelOpen}
+					onclick={() => setMotionContext({ panelOpen: !motionContext.panelOpen })}
+				>
+					Motion
+				</button>
 				<!-- POST, so no page can sign the artist out with an <img> tag. -->
 				<form method="POST" action="/logout">
 					<button type="submit">Sign out</button>

@@ -1,5 +1,6 @@
-import { gsap, canHover, prefersReducedMotion, MOTION } from './gsap';
+import { gsap, canHover, prefersReducedMotion } from './gsap';
 import { onPageActive } from './visibility';
+import { motion, cursorScale, onMotionChange } from './live.svelte';
 
 /**
  * Cursor-driven motion for a collection stack.
@@ -21,25 +22,20 @@ import { onPageActive } from './visibility';
  * loose sheets rather than one rigid object.
  */
 
-/** Tilt of the whole stack at its far edge, in degrees. Deliberately gentle. */
-const MAX_TILT_Y = 5;
-const MAX_TILT_X = 4;
-
-/**
- * Magnet travel as a fraction of the stack's own size.
+/*
+ * The strengths — tilt, magnet travel, lift, sway — are tunable, and live in
+ * `tuning.ts` with what each one means. They are read from `motion` when used,
+ * scaled by `cursorScale()` so the owner's own gallery moves more quietly while
+ * they manage it.
  *
- * Following GSAP's magnetic-button demo, the offset is a straight mapping of
- * where the cursor is within the stack rather than a force computed from
- * distance: at the left edge the cards sit `-STRENGTH * width / 2` across, at
- * the right edge the same amount the other way, and linearly between. A
+ * The magnet follows GSAP's magnetic-button demo: the offset is a straight
+ * mapping of where the cursor is within the stack rather than a force computed
+ * from distance. At the left edge the cards sit `-magnet * width / 2` across,
+ * at the right edge the same amount the other way, and linearly between. A
  * mapping has no state and no feedback, so the same cursor position always
  * produces the same arrangement — the previous distance-based version could
  * settle differently depending on which way the pointer had come in.
  */
-const MAGNET_STRENGTH = 0.16;
-
-/** Separation along Z when the pile lifts. */
-const LAYER_DEPTH = 14;
 
 export interface StackHoverHandle {
 	/**
@@ -114,27 +110,38 @@ export function stackHover(node: HTMLElement) {
 	 * `quickTo` reuses one tween per property instead of allocating on every
 	 * pointer event — at pointer rates that is the difference between smooth
 	 * motion and visible stutter.
-	 */
-	const tiltY = gsap.quickTo(node, 'rotationY', { duration: MOTION.hover, ease: MOTION.ease });
-	const tiltX = gsap.quickTo(node, 'rotationX', { duration: MOTION.hover, ease: MOTION.ease });
-
-	/**
-	 * `overwrite: 'auto'` rather than the demo's `true`.
 	 *
-	 * `true` kills *every* tween on the target, which here would include the idle
-	 * sway below — the pile would freeze the moment the pointer entered. `'auto'`
-	 * kills only tweens competing for the same properties, so `x`/`y` are taken
-	 * over cleanly while `rotation` keeps running.
+	 * It also fixes its duration and curve when created, so these are rebuilt
+	 * whenever the tuning changes rather than built once — see `onMotionChange`
+	 * below.
+	 *
+	 * The magnet keeps its own gentler curve, as it always had: `power2` against
+	 * the tilt's `power3`. The follow time paces both.
+	 *
+	 * `overwrite: 'auto'` on the magnet rather than the demo's `true`. `true` kills
+	 * *every* tween on the target, which here would include the idle sway — the
+	 * pile would freeze the moment the pointer entered. `'auto'` kills only tweens
+	 * competing for the same properties, so `x`/`y` are taken over cleanly while
+	 * `rotation` keeps running.
 	 */
-	const toX = cards.map((c) =>
-		gsap.quickTo(c, 'x', { duration: 0.4, ease: 'power2.out', overwrite: 'auto' })
-	);
-	const toY = cards.map((c) =>
-		gsap.quickTo(c, 'y', { duration: 0.4, ease: 'power2.out', overwrite: 'auto' })
-	);
-	const toZ = cards.map((c) => gsap.quickTo(c, 'z', { duration: MOTION.hover, ease: MOTION.ease }));
+	let tiltY!: gsap.QuickToFunc;
+	let tiltX!: gsap.QuickToFunc;
+	let toX: gsap.QuickToFunc[] = [];
+	let toY: gsap.QuickToFunc[] = [];
+	let toZ: gsap.QuickToFunc[] = [];
 
-	gsap.set(node, { transformPerspective: 1100, transformStyle: 'preserve-3d' });
+	function buildFollowers() {
+		const follow = { duration: motion.follow, ease: motion.followEase };
+		tiltY = gsap.quickTo(node, 'rotationY', follow);
+		tiltX = gsap.quickTo(node, 'rotationX', follow);
+		const magnet = { duration: motion.follow, ease: 'power2.out', overwrite: 'auto' as const };
+		toX = cards.map((c) => gsap.quickTo(c, 'x', magnet));
+		toY = cards.map((c) => gsap.quickTo(c, 'y', magnet));
+		toZ = cards.map((c) => gsap.quickTo(c, 'z', follow));
+	}
+
+	buildFollowers();
+	gsap.set(node, { transformPerspective: motion.perspective, transformStyle: 'preserve-3d' });
 
 	/**
 	 * The slow idle sway, each card at its own speed and direction, taken from
@@ -144,19 +151,35 @@ export function stackHover(node: HTMLElement) {
 	 * Nothing else writes `rotation`, so these run on their own; what they need
 	 * is to *stop* when there is no reason to run. See `syncDrift` below.
 	 */
-	const drifts = cards.map((card) => {
+	const rhythm = cards.map((card) => {
 		const style = getComputedStyle(card.parentElement ?? card);
-		const seconds = parseFloat(style.getPropertyValue('--drift')) || 11;
-		const direction = parseFloat(style.getPropertyValue('--drift-dir')) || 1;
-
-		return gsap.to(card, {
-			rotation: 1.1 * direction,
-			duration: seconds,
-			ease: 'sine.inOut',
-			repeat: -1,
-			yoyo: true
-		});
+		return {
+			seconds: parseFloat(style.getPropertyValue('--drift')) || 11,
+			direction: parseFloat(style.getPropertyValue('--drift-dir')) || 1
+		};
 	});
+
+	let drifts: gsap.core.Tween[] = [];
+
+	function buildDrifts() {
+		for (const drift of drifts) drift.kill();
+		// Back to level first: each sway runs from where the card is to its angle
+		// and back, so starting a new one mid-swing would narrow it for good.
+		gsap.set(cards, { rotation: 0 });
+		const angle = motion.sway * cursorScale();
+		drifts = cards.map((card, i) =>
+			gsap.to(card, {
+				rotation: angle * rhythm[i].direction,
+				duration: rhythm[i].seconds / motion.swaySpeed,
+				ease: 'sine.inOut',
+				repeat: -1,
+				yoyo: true,
+				paused: true
+			})
+		);
+	}
+
+	buildDrifts();
 
 	/**
 	 * The sway only runs when the stack is on screen and nothing has suspended it.
@@ -177,16 +200,15 @@ export function stackHover(node: HTMLElement) {
 	let suspended = false;
 
 	function syncDrift() {
-		const shouldRun = onScreen && pageActive && !suspended;
+		const shouldRun = onScreen && pageActive && !suspended && motion.sway > 0;
 		for (const drift of drifts) {
 			if (shouldRun) drift.resume();
 			else drift.pause();
 		}
 	}
 
-	// Starts paused: `observe` fires immediately with the real answer, so a stack
+	// Built paused: `observe` fires immediately with the real answer, so a stack
 	// below the fold never runs even for a frame.
-	for (const drift of drifts) drift.pause();
 
 	const observer = new IntersectionObserver(
 		(entries) => {
@@ -248,12 +270,14 @@ export function stackHover(node: HTMLElement) {
 		 * opposition to the magnet, the pile sinking under the cursor while the
 		 * prints reached out to it, which is what read as an inverted axis.
 		 */
-		tiltY((-dx / rect.width) * MAX_TILT_Y * 2);
-		tiltX((dy / rect.height) * MAX_TILT_X * 2);
+		const scale = cursorScale();
+		tiltY((-dx / rect.width) * motion.tiltY * scale * 2);
+		tiltX((dy / rect.height) * motion.tiltX * scale * 2);
 
+		const magnet = motion.magnet * scale;
 		for (let i = 0; i < cards.length; i++) {
-			toX[i](dx * MAGNET_STRENGTH * pull[i]);
-			toY[i](dy * MAGNET_STRENGTH * pull[i]);
+			toX[i](dx * magnet * pull[i]);
+			toY[i](dy * magnet * pull[i]);
 		}
 	}
 
@@ -263,7 +287,8 @@ export function stackHover(node: HTMLElement) {
 		 * paints by 3D position and ignores `z-index`, so lifting by ascending
 		 * index would drag the bottom photograph in front of the pile.
 		 */
-		toZ.forEach((to, i) => to((cards.length - 1 - i) * LAYER_DEPTH));
+		const lift = motion.lift * cursorScale();
+		toZ.forEach((to, i) => to((cards.length - 1 - i) * lift));
 	}
 
 	function onLeave() {
@@ -275,6 +300,23 @@ export function stackHover(node: HTMLElement) {
 			toZ[i](0);
 		}
 	}
+
+	/**
+	 * Rebuilds what was fixed at creation when the tuning moves.
+	 *
+	 * Suspended stacks are left flat: reorder mode and a stack about to be
+	 * measured both depend on nothing moving, and a slider must not restart them.
+	 */
+	const unwatchTuning = onMotionChange(() => {
+		gsap.killTweensOf(node, 'rotationX,rotationY');
+		gsap.killTweensOf(cards, 'x,y,z');
+		buildFollowers();
+		gsap.set(node, { transformPerspective: motion.perspective });
+		buildDrifts();
+		if (suspended) return;
+		syncDrift();
+		if (node.matches(':hover')) onEnter();
+	});
 
 	node.addEventListener('pointermove', onMove);
 	node.addEventListener('pointerenter', onEnter);
@@ -305,6 +347,7 @@ export function stackHover(node: HTMLElement) {
 			node.removeEventListener('pointerleave', onLeave);
 			observer.disconnect();
 			unwatchPage();
+			unwatchTuning();
 			for (const drift of drifts) drift.kill();
 			gsap.killTweensOf([node, ...cards]);
 			handles.delete(node);

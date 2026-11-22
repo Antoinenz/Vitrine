@@ -94,3 +94,13 @@ Following the request scheme keeps the flag on wherever it can do its job and of
 Opening a collection animates its photographs from the stack into the grid across a real navigation, not inside a modal. The stack is captured into a fixed overlay on click; the arriving page claims that overlay and animates it into place.
 
 Every capture must therefore be either claimed or cleaned up. Navigate away before the destination mounts and nobody claims it, so a capture also arms its own expiry, and arriving at a route that cannot play one cancels it. Without both, an unclaimed grid of photographs can be left floating above the gallery.
+
+## Motion is read when it plays
+
+Every tunable value in the gallery's motion — tilt, magnet, sway, flight length, the reorder shake — is described once in `src/lib/motion/tuning.ts`, with its default, range, unit and a line saying what it does. The motion customiser builds its sliders from that list, the server validates saved values against it, and the export writes defaults back out from it, so a value added there appears in all three with nothing else to remember.
+
+The motion modules read those values from a shared live object (`live.svelte.ts`) when they animate, never from constants captured at load. Two kinds of consumer need more than that. `gsap.quickTo` fixes its duration and curve when it is created, and the idle sway is an infinite tween with its angle baked in, so the stack hover subscribes to changes and rebuilds both. And the values CSS owns — the hover fan, the reorder shake — are custom properties on the root, set from the layout's data on the server so the first paint is already right, and from the live object in the browser so a slider moves them.
+
+Stored values are **overrides**, not the full set: only what the operator changed. Saving everything would freeze today's defaults into any install that once pressed Save, so a default improved later would never reach the values they never touched.
+
+The live object is never written on the server. Module state there is shared by every request the process serves.

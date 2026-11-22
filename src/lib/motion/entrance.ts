@@ -1,6 +1,7 @@
 import { slide } from 'svelte/transition';
 import { quartOut } from 'svelte/easing';
 import { gsap, prefersReducedMotion, MOTION } from './gsap';
+import { motion } from './live.svelte';
 
 /**
  * Entrance motion for the furniture around the photographs.
@@ -16,8 +17,10 @@ import { gsap, prefersReducedMotion, MOTION } from './gsap';
  * it must never compete with a photograph in flight.
  */
 
-/** Travel, in pixels. Enough to read as movement, not enough to be a slide. */
-const RISE = 10;
+/*
+ * Travel is `motion.rise` and pacing `motion.settle`, both tunable. The default
+ * rise is enough to read as movement, not enough to be a slide.
+ */
 
 export interface EntranceOptions {
 	/**
@@ -56,8 +59,8 @@ export function entrance(options: EntranceOptions = {}) {
 
 		const tween = gsap.from(targets, {
 			opacity: 0,
-			y: RISE,
-			duration: MOTION.hover,
+			y: motion.rise,
+			duration: motion.settle,
 			ease: MOTION.ease,
 			delay: options.delay ?? 0,
 			stagger: options.stagger ? 0.05 : 0,
@@ -102,5 +105,5 @@ export function detailPanel(node: Element) {
 	// transition object back, and this keeps the open/close instant.
 	if (prefersReducedMotion()) return { duration: 0 };
 
-	return slide(node, { duration: MOTION.hover * 1000, easing: quartOut });
+	return slide(node, { duration: motion.settle * 1000, easing: quartOut });
 }
