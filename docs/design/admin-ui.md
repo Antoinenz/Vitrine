@@ -182,9 +182,12 @@ Each stage ships on its own.
    separate target, so the gallery's primary action is not borrowed for
    management.
 
-The **motion customiser** is deliberately unnumbered, because where it belongs
-is a real question. It is not part of the manager, but it is the tool for
-settling how the manager feels — and its refactor of the motion constants is a
-prerequisite for damping motion in management mode at all. Building it before
-stage 4 would mean the reorder jiggle is tunable the day it exists rather than
-guessed at.
+The **motion customiser** was left unnumbered, because where it belonged was a
+real question, and in the end came after stage 5. It is built: a panel docked
+along the bottom, opened from **Motion** in the footer on any page, with four
+tabs (Cursor, Ambient, Clicks, Managing), live sliders, Save / Discard / Reset
+all, a *Preview as visitor* switch that lifts the signed-in damping, a preview
+of the reorder shake, and **Export**, which writes the values on screen as
+defaults to paste into `src/lib/motion/tuning.ts`. Signed in, cursor motion is
+scaled by *Cursor motion while signed in* (half, by default); reorder mode
+still switches it off entirely.

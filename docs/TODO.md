@@ -22,12 +22,10 @@ measured, not guessed.
       creating and renaming in place, the context menu and visibility, reorder,
       and photo selection with the bulk-action ribbon.
 
-- [ ] **The motion customiser** — the devtools-style panel for tuning how the
-      cursor, animations and clicks feel, with an export of the tuned values as
-      shipped defaults. Its refactor (motion values read at call time instead
-      of captured at module load) is also what makes quieter motion in
-      management mode possible. See
-      [design/admin-ui.md](design/admin-ui.md#the-motion-customiser).
+- [x] ~~**The motion customiser**~~ — built: **Motion** in the footer opens a
+      devtools-style panel of live sliders, saved per install. Signed in, cursor
+      motion is damped (half by default, tunable). **Next on this: tune it.**
+      Export the values that feel right and they become the shipped defaults.
 
 - [ ] **Properties, folded in.** The context menu's "Properties" still opens
       the old `/admin/collections/[id]` page. Description, address, password,
