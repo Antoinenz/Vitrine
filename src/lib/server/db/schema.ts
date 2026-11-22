@@ -87,7 +87,17 @@ export const profiles = sqliteTable('profiles', {
 	 * a body of work that accumulates, since a new series belongs at the top
 	 * without anyone having to arrange anything. `custom` uses `sortKey`.
 	 */
-	collectionOrder: text('collection_order').$type<CollectionOrder>().notNull().default('date')
+	collectionOrder: text('collection_order').$type<CollectionOrder>().notNull().default('date'),
+
+	/**
+	 * The motion customiser's values, as overrides of the shipped defaults.
+	 *
+	 * Sparse on purpose — only what the operator changed — so a default improved
+	 * in a later release still reaches every value they never touched. Read it
+	 * through `resolveMotion`, which fills the gaps and survives keys that a newer
+	 * or older version no longer knows.
+	 */
+	motion: text('motion', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({})
 });
 
 // ---------------------------------------------------------------------------

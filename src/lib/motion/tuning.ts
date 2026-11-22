@@ -333,7 +333,8 @@ export function resolveMotion(input: unknown): MotionValues {
 		const spec: MotionSpec = SPECS[key];
 		const raw = source[key];
 		if (spec.kind === 'ease') {
-			if (typeof raw === 'string' && (EASES as readonly string[]).includes(raw)) out[key] = raw as Ease;
+			if (typeof raw === 'string' && (EASES as readonly string[]).includes(raw))
+				out[key] = raw as Ease;
 			continue;
 		}
 		if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;

@@ -43,6 +43,13 @@
       "when": 1789034295958,
       "tag": "0006_photo_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795344521996,
+      "tag": "0007_motion_settings",
+      "breakpoints": true
     }
   ]
 }

@@ -3,6 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import type { LayoutServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { profiles, users, legalPages } from '$lib/server/db/schema';
+import { DEFAULTS, resolveMotion } from '$lib/motion/tuning';
 
 /**
  * Supplies the artist's accent colour to every page.
@@ -46,7 +47,8 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 			footerNote: '',
 			footerLinks: [],
 			hasPortrait: false,
-			isOwner: false
+			isOwner: false,
+			motion: DEFAULTS
 		};
 	}
 
@@ -57,7 +59,8 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 			licence: profiles.licence,
 			footerNote: profiles.footerNote,
 			footerLinks: profiles.footerLinks,
-			avatarPhotoId: profiles.avatarPhotoId
+			avatarPhotoId: profiles.avatarPhotoId,
+			motion: profiles.motion
 		})
 		.from(profiles)
 		.where(eq(profiles.userId, owner.id))
@@ -94,6 +97,13 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		 * caches HTML here, but a reverse proxy put in front of the app later
 		 * would need to know that.
 		 */
-		isOwner: locals.user?.id === owner.id
+		isOwner: locals.user?.id === owner.id,
+		/**
+		 * Resolved, not the stored overrides: every page needs the full set, and
+		 * resolving here means a bad stored value is repaired before it reaches a
+		 * browser. A visitor gets these too — how the gallery moves is part of the
+		 * gallery.
+		 */
+		motion: resolveMotion(profile?.motion)
 	};
 };

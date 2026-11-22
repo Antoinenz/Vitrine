@@ -373,11 +373,7 @@ async function play(
 	);
 	if (rest.length) {
 		// The rest cascade a little tighter than a grid appearing on its own.
-		timeline.to(
-			rest,
-			{ opacity: 1, duration: 0.3, stagger: motion.stagger * 0.625 },
-			flight * 0.5
-		);
+		timeline.to(rest, { opacity: 1, duration: 0.3, stagger: motion.stagger * 0.625 }, flight * 0.5);
 	}
 
 	await timeline.then();
