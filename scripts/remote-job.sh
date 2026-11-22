@@ -43,8 +43,9 @@ case $MODE in
 		tar -c build drizzle package.json package-lock.json
 		;;
 	test)
-		npx vitest run >&2
+		# The browser first: the unit suite has a browser project of its own.
 		npx playwright install chromium >&2
+		npx vitest run >&2
 		npx playwright test >&2
 		;;
 	*)
