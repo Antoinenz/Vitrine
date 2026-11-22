@@ -89,6 +89,11 @@ export function setMotion<K extends MotionKey>(key: K, value: MotionValues[K]): 
 /** Changes the context. Notifies, because the damping depends on it. */
 export function setMotionContext(patch: Partial<typeof motionContext>): void {
 	if (!browser) return;
+	const keys = Object.keys(patch) as (keyof typeof motionContext)[];
+	// Only on a real change. The layout restates `managing` on every navigation,
+	// and each notification makes every stack rebuild its tweens and level its
+	// prints — a visible hitch for nothing.
+	if (keys.every((key) => motionContext[key] === patch[key])) return;
 	Object.assign(motionContext, patch);
 	notify();
 }
