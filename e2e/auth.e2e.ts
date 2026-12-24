@@ -134,7 +134,6 @@ test('signing in never leads to another site', async ({ browser }) => {
 		);
 
 		await signInTo(page, next);
-		await page.waitForURL((url) => url.pathname !== '/login');
 		const landed = page.url();
 		await context.close();
 		return landed;

@@ -29,6 +29,7 @@ export async function signIn(page: Page, next = '') {
 	await expect(password).toHaveValue(PASSWORD);
 
 	await page.getByRole('button', { name: /sign in/i }).click();
+	await page.waitForURL((url) => url.pathname !== '/login');
 }
 
 let shade = 0;
