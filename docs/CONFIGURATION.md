@@ -33,7 +33,30 @@ Once your account exists, `ADMIN_EMAIL` and `ADMIN_PASSWORD` do nothing. Leaving
 | `DATA_DIR`     | `./data`     | Database, original uploads and generated renditions. Your whole backup surface. |
 | `DATABASE_URL` | `vitrine.db` | A relative path resolves inside `DATA_DIR`. Absolute paths are used as given.   |
 
-`DATA_DIR` holds three things that are yours: `vitrine.db`, `originals/` (your uploads, untouched) and `derivatives/` (the resized, re-encoded versions actually served). Once you have updated from the settings page it also holds `versions/` and `backups/`; see [upgrading](#upgrading). There is no external service and no second datastore.
+`DATA_DIR` holds three things that are yours: `vitrine.db`, `originals/` (your uploads, untouched) and `derivatives/` (the resized, re-encoded versions actually served). Once you have updated from the settings page it also holds `versions/` and `backups/`; see [upgrading](#upgrading). There is no external service and no second datastore, unless you ask for one.
+
+### Originals in a bucket
+
+Originals are most of what a gallery weighs, and hardly ever read. They can be kept in anything that speaks S3 instead of on the server: Cloudflare R2, Amazon S3, Backblaze B2, or something of your own.
+
+| Variable               | Default                  | Notes                                                                                     |
+| ---------------------- | ------------------------ | ----------------------------------------------------------------------------------------- |
+| `S3_BUCKET`            | —                        | The bucket's name. Setting it is what switches this on.                                   |
+| `S3_ACCESS_KEY_ID`     | —                        | A key that may read, write, delete and list in that bucket, and preferably nothing else.  |
+| `S3_SECRET_ACCESS_KEY` | —                        | Its secret.                                                                               |
+| `S3_ENDPOINT`          | Amazon's, for the region | Everybody else's. For R2, `https://<account id>.r2.cloudflarestorage.com`.                |
+| `S3_REGION`            | `auto`                   | Right for R2. Amazon wants the real one, such as `eu-west-1`.                             |
+| `S3_PREFIX`            | —                        | In front of every name, such as `gallery/`, for a bucket that has other things in it too. |
+
+Keep the bucket private. Visitors never talk to it: a download passes through the gallery, which decides who may have it.
+
+**What moves.** An upload still lands on the server first, and goes to the bucket once its renditions are made. If the bucket is away, it waits here and is tried again. Originals from before stay where they are until you press the button under **Storage** in the site settings. An original only leaves the server once the bucket has confirmed that it has all of it.
+
+**What stays.** The database, the renditions and the films, so the gallery is as fast as before and goes on working when the bucket does not. Only downloads of originals need it. So does making renditions again, after a change of watermark for example, which fetches every photograph it concerns.
+
+**Going back.** Press the button that brings them back, wait until it says that all of them are on this server, then take the variables away and restart. The bucket is left as it is, for you to empty.
+
+One file may be up to 5 GB, which is as much as a bucket accepts at once.
 
 ## Uploads
 
@@ -156,6 +179,8 @@ A watermark says whose a photograph is and makes careless copying less useful. I
 ## Backups
 
 `DATA_DIR` is the entire backup surface — database, originals and renditions. There is no external service and no second datastore.
+
+Unless your [originals are in a bucket](#originals-in-a-bucket). Then you need both: the bucket has the photographs, and `vitrine.db` has everything that makes them a gallery. A bucket is not a backup of itself either. Whatever deletes a photograph deletes it there too.
 
 The default `docker-compose.yml` stores it in a **named volume**, so there is no `./data` folder on the host to copy. Compose prefixes volume names with the project — usually the folder name — so the volume is `vitrine_vitrine-data`, not `vitrine-data`. Check yours first, because naming the wrong one silently mounts a new empty volume and hands you an empty archive:
 

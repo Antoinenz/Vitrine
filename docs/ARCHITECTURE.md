@@ -27,6 +27,16 @@ Sixty photographs take minutes to send, and in that time a laptop sleeps, a tunn
 
 Copies are removed as each photograph arrives, on Cancel, and on signing out. A private window may refuse to store files. Uploading still works there, but a reload loses what was left, which is why leaving the page always asks first.
 
+## An original is wherever it is found
+
+Originals can be kept in a bucket. Which ones are is not written down anywhere: `originals.ts` looks on the disk, and then in the bucket. So there is no record that can be wrong, moving them can stop at any point, and a gallery can change its mind in either direction while people are looking at it.
+
+An upload never waits for the bucket. It is answered once it is safe on the disk, and moved after its renditions are made (`moving.ts`). Sending it on within the request would have made the browser wait for two uploads instead of one, longer than some proxies allow, and a bucket that was away for a minute would have refused photographs.
+
+Renditions stay on the server. They are what visitors wait for, there are a dozen for every original, and they can be made again. Keeping them near is worth more than the space.
+
+Two details carry the weight. A file is named after its own checksum, which is sent along, so the bucket itself refuses one that arrived damaged, and one that comes back damaged is noticed. And a file that something is reading is not removed until it has finished, because ffmpeg opens it by name more than once.
+
 ## A video is a photograph that also plays
 
 One table, one queue, one order. A video has a poster, taken a second in, and everything that shows a photograph shows that: the stack, the grid, the filmstrip, the link preview. Only the viewer knows more, and puts the film in the poster's place when it is asked to.
