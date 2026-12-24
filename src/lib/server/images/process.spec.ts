@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import sharp from 'sharp';
 import exifr from 'exifr';
 import { thumbHashToRGBA } from 'thumbhash';
@@ -20,6 +20,10 @@ async function testPhoto(width: number, height: number): Promise<Buffer> {
 		.jpeg()
 		.toBuffer();
 }
+
+// These encode real photographs, AVIF included, which takes seconds on a busy
+// machine and says nothing about whether the result is right.
+vi.setConfig({ testTimeout: 30_000 });
 
 describe('processImage', () => {
 	it('reports the source dimensions and produces placeholder data', async () => {
