@@ -3,7 +3,16 @@ import { asc } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { collections, legalPages, LEGAL_SLUGS, type LegalSlug } from '$lib/server/db/schema';
-import { requireOwner } from '$lib/server/guards';
+import { requireAdmin, requireOwner } from '$lib/server/guards';
+import {
+	changeRole,
+	invite,
+	listInvites,
+	listPeople,
+	PeopleInputError,
+	removePerson,
+	withdrawInvite
+} from '$lib/server/actions/people';
 import { TEMPLATES } from '$lib/legal';
 import {
 	findWatermark,
@@ -22,6 +31,7 @@ import { loadProfile, saveFooter, ProfileInputError, LICENCES } from '$lib/serve
  * Mostly that means the footer and the legal pages, which is why it is reached
  * from the footer. And the watermark, because there is one for the whole site,
  * however many collections use it.
+ * And who else may work on it, which only the owner sees.
  *
  * A page rather than a modal, unlike the profile and collection editors. Those
  * edit something you can see behind them, and being able to watch the change
@@ -34,8 +44,20 @@ const TITLES: Record<LegalSlug, string> = {
 	privacy: 'Privacy'
 };
 
+function people<T extends object | void>(change: () => T) {
+	try {
+		return { scope: 'people', saved: true, ...change() };
+	} catch (err) {
+		if (err instanceof PeopleInputError) {
+			return fail(400, { scope: 'people', message: err.message });
+		}
+		throw err;
+	}
+}
+
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const user = requireOwner(locals, url.pathname);
+	const user = requireAdmin(locals, url.pathname);
+	const isOwner = locals.user!.role === 'owner';
 
 	const profile = loadProfile(user.id);
 	const stored = db.select().from(legalPages).all();
@@ -45,6 +67,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	return {
 		profile,
+		people: isOwner ? { accounts: listPeople(), invites: listInvites() } : null,
 		watermark: watermark
 			? {
 					text: watermark.text,
@@ -73,8 +96,32 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
+	invite: async ({ locals, request, url }) => {
+		requireOwner(locals, url.pathname);
+		const role = String((await request.formData()).get('role') ?? '');
+		return people(() => ({ link: `${url.origin}/join/${invite(role)}` }));
+	},
+
+	withdrawInvite: async ({ locals, request, url }) => {
+		requireOwner(locals, url.pathname);
+		const id = String((await request.formData()).get('id') ?? '');
+		return people(() => withdrawInvite(id));
+	},
+
+	changeRole: async ({ locals, request, url }) => {
+		requireOwner(locals, url.pathname);
+		const data = await request.formData();
+		return people(() => changeRole(String(data.get('id') ?? ''), String(data.get('role') ?? '')));
+	},
+
+	removePerson: async ({ locals, request, url }) => {
+		requireOwner(locals, url.pathname);
+		const id = String((await request.formData()).get('id') ?? '');
+		return people(() => removePerson(id));
+	},
+
 	watermark: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireAdmin(locals, url.pathname);
 		try {
 			await saveWatermark(user, await request.formData());
 		} catch (err) {
@@ -90,13 +137,13 @@ export const actions: Actions = {
 	},
 
 	removeWatermark: async ({ locals, url }) => {
-		removeWatermark(requireOwner(locals, url.pathname));
+		removeWatermark(requireAdmin(locals, url.pathname));
 		schedule();
 		return { scope: 'watermark', saved: true };
 	},
 
 	footer: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireAdmin(locals, url.pathname);
 		const data = await request.formData();
 
 		try {
@@ -112,7 +159,7 @@ export const actions: Actions = {
 	},
 
 	savePage: async ({ locals, request, url }) => {
-		requireOwner(locals, url.pathname);
+		requireAdmin(locals, url.pathname);
 		const data = await request.formData();
 
 		const slug = String(data.get('slug') ?? '') as LegalSlug;

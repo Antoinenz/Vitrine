@@ -22,14 +22,16 @@
 		licence,
 		note,
 		links,
-		isOwner
+		mayEdit,
+		mayManage
 	}: {
 		artist: string;
 		legal: { slug: string; title: string }[];
 		licence: string | null;
 		note: string;
 		links: { label: string; url: string }[];
-		isOwner: boolean;
+		mayEdit: boolean;
+		mayManage: boolean;
 	} = $props();
 
 	/**
@@ -91,7 +93,7 @@
 			{/each}
 			<a class="powered" href="https://github.com/Antoinenz/vitrine" rel="noopener">Vitrine</a>
 
-			{#if isOwner}
+			{#if mayManage}
 				<!-- Settings live here because what they edit is here: the footer's
 				     note, its links, and the legal pages it advertises. -->
 				<a href={resolve('/settings')}>Site settings</a>
@@ -104,6 +106,9 @@
 				>
 					Motion
 				</button>
+			{/if}
+			{#if mayEdit}
+				<a href={resolve('/password')}>Password</a>
 				<!-- POST, so no page can sign the artist out with an <img> tag. -->
 				<form method="POST" action="/logout" onsubmit={signOut}>
 					<button type="submit">Sign out</button>

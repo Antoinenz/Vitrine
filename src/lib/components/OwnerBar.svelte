@@ -18,7 +18,8 @@
 	let {
 		onEditProfile
 	}: {
-		onEditProfile: () => void;
+		/** Left out for somebody who may not. */
+		onEditProfile?: () => void;
 	} = $props();
 </script>
 
@@ -26,7 +27,9 @@
 	<!-- A link rather than a button: the trash is a place you go to, and it
 	     should open in a new tab, be bookmarked and be shared like one. -->
 	<a class="link" href={resolve('/trash')}>Trash</a>
-	<button type="button" onclick={onEditProfile}>Edit profile</button>
+	{#if onEditProfile}
+		<button type="button" onclick={onEditProfile}>Edit profile</button>
+	{/if}
 	<!--
 		Submits the form the page owns, through the `form` attribute, so this stays
 		a real submit and creating a collection keeps working without JavaScript.
