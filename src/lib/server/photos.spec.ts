@@ -25,6 +25,7 @@ const COLLECTION: Collection = {
 	downloadsEnabled: false,
 	zipEnabled: false,
 	stripExifOnDownload: false,
+	watermark: false,
 	metadataFields: [],
 	datedAt: null,
 	publishedAt: null,
@@ -51,6 +52,7 @@ function photoRow(id: string): Photo {
 		altText: '',
 		sortKey: 'a0',
 		status: 'ready',
+		mark: null,
 		error: null,
 		createdAt: new Date()
 	} as Photo;

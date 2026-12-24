@@ -126,7 +126,9 @@ were wrong.
 ## Protecting work
 
 - [ ] Video, in the same collections as photographs
-- [ ] Automatic watermarking at rendition time, so originals stay clean
+- [x] ~~Nothing marked a photograph as anyone's.~~ A watermark is made in the site
+      settings and switched on per collection. It is put on at rendition time and
+      on what visitors download, so originals stay clean
 - [ ] Download protection, with its ceiling stated honestly in the docs: a
       browser cannot display an image the viewer cannot keep
 

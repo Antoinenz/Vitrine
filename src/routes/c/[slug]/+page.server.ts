@@ -13,7 +13,8 @@ import {
 	ownerView,
 	placeBetween
 } from '$lib/server/photo-store';
-import { retryPhoto } from '$lib/server/images/worker';
+import { markingLeft, retryPhoto, schedule } from '$lib/server/images/worker';
+import { findWatermark } from '$lib/server/marks';
 import { requireOwner, requireOwnedCollectionBySlug } from '$lib/server/guards';
 import { CollectionInputError, saveSettings } from '$lib/server/actions/collection';
 import { trash, TRASH_RETENTION_DAYS } from '$lib/server/actions/trash';
@@ -33,6 +34,9 @@ function editing(collection: Collection) {
 		allMetadataFields: METADATA_FIELDS,
 		// Only whether there is one. The hash itself never leaves the server.
 		hasPassword: !!collection.passwordHash,
+		watermark: collection.watermark,
+		marking: markingLeft({ collectionId: collection.id }),
+		hasWatermark: !!findWatermark(collection.ownerId),
 		coverPhotoId: collection.coverPhotoId,
 		trashRetentionDays: TRASH_RETENTION_DAYS,
 		...ownerView(collection.id)
@@ -116,6 +120,9 @@ export const actions: Actions = {
 			}
 			throw err;
 		}
+
+		// In case the watermark was switched on or off.
+		schedule();
 
 		// The page it was sent from is no longer there.
 		if (slug !== collection.slug) redirect(303, `/c/${slug}`);

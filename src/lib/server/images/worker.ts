@@ -7,6 +7,7 @@ import {
 	originalPath,
 	derivativeKey,
 	derivativePath,
+	deleteDerivative,
 	deleteDerivatives,
 	exists,
 	writeDerivative
@@ -14,7 +15,7 @@ import {
 import { processImage, renderOne, widthsFor } from './process';
 import { readable } from './heic';
 import { extractExif } from './exif';
-import { photoNotTrashed } from '../photo-store';
+import { listWronglyMarked, photoNotTrashed, watermarkFor } from '../photo-store';
 
 /**
  * Background generation of renditions.
@@ -123,7 +124,12 @@ export async function requeueMissing(): Promise<number> {
  */
 export async function addFullWidths(): Promise<number> {
 	const ready = db
-		.select({ id: photos.id, storageKey: photos.storageKey, width: photos.width })
+		.select({
+			id: photos.id,
+			storageKey: photos.storageKey,
+			width: photos.width,
+			mark: photos.mark
+		})
 		.from(photos)
 		.where(eq(photos.status, 'ready'))
 		.all();
@@ -147,21 +153,26 @@ export async function addFullWidths(): Promise<number> {
 		);
 		if (missing.length === 0) continue;
 
+		// About to be made again at every size anyway, with another watermark.
+		const mark = watermarkFor(photo.id);
+		if ((mark?.version ?? null) !== photo.mark) continue;
+
 		try {
 			// Opened once here, or a HEIC would be decoded again for every format.
 			const original = await readable(await readFile(originalPath(photo.storageKey)));
 			for (const format of missing) {
-				const made = await renderOne(original, width, format);
-				const key = derivativeKey(photo.id, made.width, format);
+				const made = await renderOne(original, width, format, mark);
+				const key = derivativeKey(photo.id, made.width, format, photo.mark);
 				const bytes = await writeDerivative(key, made.data);
 
 				const kept = db.transaction((tx) => {
 					const still = tx
-						.select({ id: photos.id })
+						.select({ mark: photos.mark })
 						.from(photos)
 						.where(eq(photos.id, photo.id))
 						.get();
-					if (!still) return false;
+					if (!still) return 'gone';
+					if (still.mark !== photo.mark) return 'replaced';
 					tx.insert(derivatives)
 						.values({
 							id: crypto.randomUUID(),
@@ -174,9 +185,10 @@ export async function addFullWidths(): Promise<number> {
 						})
 						.onConflictDoNothing()
 						.run();
-					return true;
+					return 'kept';
 				});
-				if (!kept) await deleteDerivatives(photo.id);
+				if (kept === 'gone') await deleteDerivatives(photo.id);
+				if (kept === 'replaced') await deleteDerivative(key);
 			}
 			added++;
 		} catch (err) {
@@ -211,6 +223,39 @@ function claimNext(): string | null {
 	});
 }
 
+/** Being made again with another watermark right now. */
+const marking = new Set<string>();
+
+/** Could not be, and with which one, so that it is not tried for ever. */
+const unmarkable = new Map<string, string | null>();
+
+const wronglyMarked = (where?: Parameters<typeof listWronglyMarked>[0]) =>
+	listWronglyMarked(where).filter(
+		({ id, wanted }) => !unmarkable.has(id) || unmarkable.get(id) !== wanted
+	);
+
+/** How many photographs are still being given their watermark, or losing it. */
+export function markingLeft(where: { collectionId?: string; ownerId?: string }): number {
+	return wronglyMarked(where).length;
+}
+
+/**
+ * The next photograph that carries the wrong watermark, or none where it should.
+ *
+ * Only once nothing is waiting to be processed. These are on show already, and
+ * what has just been uploaded is not.
+ */
+function claimWronglyMarked(): string | null {
+	return wronglyMarked().find(({ id }) => !marking.has(id))?.id ?? null;
+}
+
+/**
+ * Makes a photograph's renditions, or makes them again.
+ *
+ * Also how a watermark is put on and taken off. The photograph stays on show
+ * while that happens: the new files have names of their own, and one transaction
+ * changes over from the old ones.
+ */
 async function processOne(photoId: string): Promise<void> {
 	const photo = db
 		.select()
@@ -224,13 +269,17 @@ async function processOne(photoId: string): Promise<void> {
 		return;
 	}
 
+	const mark = watermarkFor(photoId);
 	const buffer = await readFile(originalPath(photo.storageKey));
 
-	const [processed, { exif }] = await Promise.all([processImage(buffer), extractExif(buffer)]);
+	const [processed, { exif }] = await Promise.all([
+		processImage(buffer, mark),
+		extractExif(buffer)
+	]);
 
 	const rows = await Promise.all(
 		processed.renditions.map(async (r) => {
-			const key = derivativeKey(photoId, r.width, r.format);
+			const key = derivativeKey(photoId, r.width, r.format, mark?.version);
 			const bytes = await writeDerivative(key, r.data);
 			return {
 				id: crypto.randomUUID(),
@@ -249,8 +298,14 @@ async function processOne(photoId: string): Promise<void> {
 	const kept = db.transaction((tx) => {
 		// Encoding takes seconds, and the trash can be emptied during them.
 		if (!tx.select({ id: photos.id }).from(photos).where(eq(photos.id, photoId)).get()) {
-			return false;
+			return null;
 		}
+
+		const replaced = tx
+			.select({ storageKey: derivatives.storageKey })
+			.from(derivatives)
+			.where(eq(derivatives.photoId, photoId))
+			.all();
 
 		// Clearing first makes reprocessing idempotent — otherwise a re-run would
 		// collide with the unique (photo, width, format) index.
@@ -264,29 +319,44 @@ async function processOne(photoId: string): Promise<void> {
 				thumbhash: processed.thumbhash,
 				dominantColor: processed.dominantColor,
 				exif,
+				mark: mark?.version ?? null,
 				status: 'ready',
 				error: null
 			})
 			.where(eq(photos.id, photoId))
 			.run();
-		return true;
+		return replaced;
 	});
 
 	// The purge removed the files it could see. These were written after it.
-	if (!kept) await deleteDerivatives(photoId);
+	if (!kept) return deleteDerivatives(photoId);
+
+	const current = new Set(rows.map((r) => r.storageKey));
+	for (const { storageKey } of kept) {
+		if (!current.has(storageKey)) await deleteDerivative(storageKey);
+	}
 }
 
 async function drain(): Promise<void> {
 	scheduled = false;
 
 	while (running < WORKER_CONCURRENCY) {
-		const photoId = claimNext();
+		const queued = claimNext();
+		const photoId = queued ?? claimWronglyMarked();
 		if (!photoId) return;
 
 		running++;
+		if (!queued) marking.add(photoId);
 		void processOne(photoId)
 			.catch((err: unknown) => {
 				const message = err instanceof Error ? err.message : String(err);
+				if (!queued) {
+					// It is still shown as it was. Remembered until the next start, or
+					// until the watermark changes.
+					console.error(`[vitrine] Could not change the watermark on ${photoId}: ${message}`);
+					unmarkable.set(photoId, watermarkFor(photoId)?.version ?? null);
+					return;
+				}
 				console.error(`[vitrine] Failed to process photo ${photoId}: ${message}`);
 				// Recorded rather than retried: a file that isn't a valid image will
 				// fail identically forever, and an endless retry loop would bury the
@@ -298,13 +368,14 @@ async function drain(): Promise<void> {
 			})
 			.finally(() => {
 				running--;
+				marking.delete(photoId);
 				// A slot freed up; there may be more waiting.
 				schedule();
 			});
 	}
 }
 
-/** Asks the worker to look for queued photos. Cheap and safe to call often. */
+/** Asks the worker to look for something to do. Cheap and safe to call often. */
 export function schedule(): void {
 	if (scheduled) return;
 	scheduled = true;

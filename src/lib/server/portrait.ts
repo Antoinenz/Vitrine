@@ -3,7 +3,7 @@ import { db } from './db';
 import { collections, derivatives, photos, profiles } from './db/schema';
 import { notTrashed } from './collections';
 import { photoNotTrashed, type Runner } from './photo-store';
-import { smallest } from './photos';
+import { renditionUrl, smallest } from './photos';
 
 export interface Portrait {
 	/** The smallest rendition there is, as a URL. */
@@ -35,6 +35,7 @@ export function findPortrait(userId: string, runner: Runner = db): Portrait | nu
 			width: derivatives.width,
 			format: derivatives.format,
 			storageKey: derivatives.storageKey,
+			mark: photos.mark,
 			visibility: collections.visibility,
 			passwordHash: collections.passwordHash
 		})
@@ -50,7 +51,7 @@ export function findPortrait(userId: string, runner: Runner = db): Portrait | nu
 	if (!file) return null;
 
 	return {
-		src: `/i/${file.photoId}/${file.width}.${file.format}`,
+		src: renditionUrl({ id: file.photoId, mark: file.mark }, file),
 		storageKey: file.storageKey,
 		derivativeId: file.id,
 		open: file.visibility !== 'private' && !file.passwordHash

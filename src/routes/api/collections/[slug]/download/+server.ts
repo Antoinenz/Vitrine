@@ -15,7 +15,8 @@ import { rateLimit, LIMITS } from '$lib/server/rate-limit';
 import { slugify } from '$lib/server/slug';
 import { findBySlug } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
-import { stripMetadata } from '$lib/server/images/process';
+import { forDownload } from '$lib/server/images/process';
+import { markFor } from '$lib/server/marks';
 import { attachment } from '$lib/server/http';
 
 /** A buffer in pieces small enough for a stream to pause between them. */
@@ -79,7 +80,9 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	const base = slugify(collection.title) || 'collection';
 	const pad = String(rows.length).length;
 	const seen = new Set<string>();
-	const strip = collection.stripExifOnDownload;
+	// The artist gets their own work back without the watermark.
+	const mark = isOwner ? null : markFor(collection);
+	const reencode = collection.stripExifOnDownload || !!mark;
 	const entries: { path: string; name: string; date: Date }[] = [];
 
 	let index = 0;
@@ -90,9 +93,9 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 
 		index++;
 		const original = photo.originalName.replace(/[/\\]/g, '_').replace(/^\.+/, '');
-		// Stripped photographs are re-encoded as JPEG, whatever they were.
+		// Stripped and watermarked photographs are re-encoded as JPEG, whatever they were.
 		const ext =
-			!strip && original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
+			!reencode && original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
 
 		let name = `${base}/${String(index).padStart(pad, '0')}${ext}`;
 		// Defensive: duplicate entry names make some extractors silently drop files.
@@ -109,7 +112,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	 * photograph. It did not: the ZIP carried untouched originals, GPS included,
 	 * for a collection whose artist had ticked the box to prevent exactly that.
 	 *
-	 * Stripping means holding a re-encoded photograph in memory, so those are made
+	 * That, and a watermark, means holding a re-encoded photograph in memory, so those are made
 	 * one at a time, each waiting for the last to be written out. They go in as
 	 * streams because the archive does not hold a *buffer* back for a slow reader:
 	 * given buffers it would re-encode the whole collection into memory at once,
@@ -117,12 +120,12 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	 */
 	async function fill() {
 		for (const { path, name, date } of entries) {
-			if (!strip) {
+			if (!reencode) {
 				archive.file(path, { name, date });
 				continue;
 			}
 
-			const cleaned = await stripMetadata(await readFile(path));
+			const cleaned = await forDownload(await readFile(path), mark);
 			// The visitor may have cancelled while that was encoding.
 			if (archive.destroyed) return;
 

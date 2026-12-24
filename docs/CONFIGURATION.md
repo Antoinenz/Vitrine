@@ -107,6 +107,16 @@ AVIF compresses better than WebP but costs seconds of CPU per rendition, which i
 
 Nothing is lost by changing your mind later: delete `derivatives/` and restart, and every rendition is generated again from the untouched originals.
 
+## Watermark
+
+Made in the site settings (words, or a picture with a see-through background) and switched on for each collection in its own settings. There is one watermark for the whole site.
+
+It goes on every rendition 640 pixels wide or more, and on what visitors download from that collection. Your originals are never changed, and what you download yourself while signed in does not carry it.
+
+Switching it on, changing it or removing it makes the renditions again from the originals, a photograph at a time and behind anything you are uploading. The gallery stays up while that happens, showing each photograph as it was until its new files are ready. Reckon on a few seconds for each photograph on a small server. If a CDN sits in front of the gallery, an address somebody already had can go on showing the picture without its watermark for up to an hour.
+
+A watermark says whose a photograph is and makes careless copying less useful. It does not stop somebody determined from removing it.
+
 ## Backups
 
 `DATA_DIR` is the entire backup surface — database, originals and renditions. There is no external service and no second datastore.

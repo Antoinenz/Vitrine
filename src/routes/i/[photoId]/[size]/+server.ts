@@ -26,7 +26,7 @@ const FORMAT_TYPES: Record<string, string> = {
 	jpg: 'image/jpeg'
 };
 
-export const GET: RequestHandler = async ({ params, locals, cookies, request }) => {
+export const GET: RequestHandler = async ({ params, locals, cookies, request, url }) => {
 	const match = /^(\d{1,5})\.([a-z]{3,4})$/.exec(params.size);
 	if (!match) error(404);
 
@@ -36,7 +36,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, request }) 
 	if (!contentType) error(404);
 
 	const row = db
-		.select({ derivative: derivatives, collection: collections })
+		.select({ derivative: derivatives, mark: photos.mark, collection: collections })
 		.from(derivatives)
 		.innerJoin(photos, eq(derivatives.photoId, photos.id))
 		.innerJoin(collections, eq(photos.collectionId, collections.id))
@@ -71,8 +71,8 @@ export const GET: RequestHandler = async ({ params, locals, cookies, request }) 
 	}
 
 	/**
-	 * Renditions are immutable: the same original encoded the same way, so a
-	 * given URL's picture never changes. That makes a long, immutable cache safe
+	 * Renditions are immutable: the same original encoded the same way, with the
+	 * watermark the URL names, so a given URL's picture never changes. That makes a long, immutable cache safe
 	 * and keeps a large grid from re-requesting on every navigation.
 	 */
 	const etag = `"${row.derivative.id}"`;
@@ -87,9 +87,16 @@ export const GET: RequestHandler = async ({ params, locals, cookies, request }) 
 	 * the CDN only finds out when it asks again. That costs one 304 an hour.
 	 */
 	const open = row.collection.visibility === 'public' && !row.collection.passwordHash;
-	const cacheControl = open
+	const lasting = open
 		? 'public, max-age=31536000, s-maxage=3600, immutable'
 		: 'private, max-age=3600';
+	/**
+	 * Not where the address says one watermark and the picture has another, which
+	 * happens to a page that was already open when it changed. Kept under that
+	 * address, it would be wrong for as long as the cache lasts.
+	 */
+	const cacheControl =
+		(url.searchParams.get('m') ?? '') === (row.mark ?? '') ? lasting : 'private, no-cache';
 
 	if (request.headers.get('if-none-match') === etag) {
 		return new Response(null, { status: 304, headers: { etag, 'cache-control': cacheControl } });

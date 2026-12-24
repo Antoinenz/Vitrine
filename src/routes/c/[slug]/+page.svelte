@@ -26,7 +26,8 @@
 
 	const processing = $derived(data.owner?.pending ?? 0);
 	const failed = $derived(data.owner?.failed ?? []);
-	refreshWhile(() => processing > 0);
+	const marking = $derived(data.owner?.marking ?? 0);
+	refreshWhile(() => processing > 0 || marking > 0);
 
 	/**
 	 * Opening a photo pushes its real URL while keeping the grid mounted behind
@@ -564,6 +565,13 @@
 		{#if processing > 0}
 			<span class="sep">·</span>
 			<span role="status">{processing} processing…</span>
+		{/if}
+		{#if marking > 0}
+			<span class="sep">·</span>
+			<span role="status">
+				{data.owner?.watermark ? 'watermarking' : 'removing the watermark from'}
+				{marking}…
+			</span>
 		{/if}
 		{#if failed.length > 0}
 			<span class="sep">·</span>
