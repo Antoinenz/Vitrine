@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import sharp from 'sharp';
 import exifr from 'exifr';
 import { thumbHashToRGBA } from 'thumbhash';
-import { processImage } from './process';
+import { processImage, widthsFor } from './process';
 import { DERIVATIVE_WIDTHS } from '../config';
 
 /** A gradient rather than a flat fill, so encoders and thumbhash have real signal. */
@@ -38,13 +38,21 @@ describe('processImage', () => {
 		expect(Buffer.from(result.thumbhash, 'base64').length).toBeLessThan(40);
 	});
 
-	it('generates every configured width at or below the source width', async () => {
+	it('generates every configured width, and the full width of the source', async () => {
 		const result = await processImage(await testPhoto(1500, 1000));
-
-		const expected = DERIVATIVE_WIDTHS.filter((w) => w <= 1500);
 		const widths = [...new Set(result.renditions.map((r) => r.width))].sort((a, b) => a - b);
+		expect(widths).toEqual([320, 640, 1280, 1500]);
+	});
 
-		expect(widths).toEqual([...expected].sort((a, b) => a - b));
+	it('goes past the ladder only when it stops well short', () => {
+		// Real sizes from a real gallery, the first two of which lost a lot.
+		expect(widthsFor(3764).at(-1)).toBe(3764);
+		expect(widthsFor(2035).at(-1)).toBe(2035);
+		expect(widthsFor(1344).at(-1)).toBe(1280);
+		expect(widthsFor(2048)).toEqual([320, 640, 1280, 2048]);
+		// Never beyond the top, which is as much as a 4K screen can show.
+		expect(widthsFor(6000)).toEqual([...DERIVATIVE_WIDTHS]);
+		expect(widthsFor(120)).toEqual([120]);
 	});
 
 	it('never upscales beyond the source', async () => {

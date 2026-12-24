@@ -39,9 +39,9 @@ test('an open photograph sharpens by itself', async ({ page }) => {
 	await page.locator('[data-photo] a').first().click();
 
 	const img = page.locator('.stage img');
-	await expect(img).toHaveAttribute('src', /\/2048\.webp$/, { timeout: 10_000 });
+	await expect(img).toHaveAttribute('src', /\/2400\.webp$/, { timeout: 10_000 });
 	await expect(img).toBeVisible();
-	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2048);
+	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2400);
 });
 
 test('an upload interrupted by a reload carries on', async ({ page }) => {

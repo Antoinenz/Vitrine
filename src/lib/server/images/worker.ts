@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { and, eq, inArray, asc } from 'drizzle-orm';
 import { db } from '../db';
 import { photos, derivatives } from '../db/schema';
-import { WORKER_CONCURRENCY } from '../config';
+import { IMAGE_FORMATS, WORKER_CONCURRENCY } from '../config';
 import {
 	originalPath,
 	derivativeKey,
@@ -11,7 +11,7 @@ import {
 	exists,
 	writeDerivative
 } from '../storage';
-import { processImage } from './process';
+import { processImage, renderOne, widthsFor } from './process';
 import { extractExif } from './exif';
 import { photoNotTrashed } from '../photo-store';
 
@@ -109,6 +109,80 @@ export async function requeueMissing(): Promise<number> {
 		requeued++;
 	}
 	return requeued;
+}
+
+/**
+ * Makes the full-width rendition for photographs processed before there was one.
+ *
+ * Not by queueing them again. A photograph being processed is not shown, and an
+ * upgrade should not take half the gallery down while it works through it. What
+ * they already have goes on being served, and this is added beside it.
+ *
+ * One at a time, behind anything the artist is uploading. Nobody is waiting.
+ */
+export async function addFullWidths(): Promise<number> {
+	const ready = db
+		.select({ id: photos.id, storageKey: photos.storageKey, width: photos.width })
+		.from(photos)
+		.where(eq(photos.status, 'ready'))
+		.all();
+
+	let added = 0;
+	for (const photo of ready) {
+		const width = widthsFor(photo.width ?? 0).at(-1);
+		if (!width) continue;
+
+		const has = db
+			.select({ width: derivatives.width, format: derivatives.format })
+			.from(derivatives)
+			.where(eq(derivatives.photoId, photo.id))
+			.all();
+		// Only in formats it already comes in. After a change of `IMAGE_FORMATS`
+		// one lone size of the new one would be all a browser had to choose from.
+		const missing = IMAGE_FORMATS.filter(
+			(format) =>
+				has.some((d) => d.format === format) &&
+				!has.some((d) => d.format === format && d.width >= width)
+		);
+		if (missing.length === 0) continue;
+
+		try {
+			const original = await readFile(originalPath(photo.storageKey));
+			for (const format of missing) {
+				const made = await renderOne(original, width, format);
+				const key = derivativeKey(photo.id, made.width, format);
+				const bytes = await writeDerivative(key, made.data);
+
+				const kept = db.transaction((tx) => {
+					const still = tx
+						.select({ id: photos.id })
+						.from(photos)
+						.where(eq(photos.id, photo.id))
+						.get();
+					if (!still) return false;
+					tx.insert(derivatives)
+						.values({
+							id: crypto.randomUUID(),
+							photoId: photo.id,
+							width: made.width,
+							height: made.height,
+							format,
+							storageKey: key,
+							bytes
+						})
+						.onConflictDoNothing()
+						.run();
+					return true;
+				});
+				if (!kept) await deleteDerivatives(photo.id);
+			}
+			added++;
+		} catch (err) {
+			// It is still shown as it was. The next start tries again.
+			console.error(`[vitrine] Could not make the full width of photo ${photo.id}:`, err);
+		}
+	}
+	return added;
 }
 
 /**
@@ -248,10 +322,13 @@ export function startWorker(): void {
 	// Not waited for: it looks at every file in the gallery, and the server can
 	// answer requests in the meantime.
 	requeueMissing()
-		.then((missing) => {
-			if (missing === 0) return;
-			console.log(`[vitrine] Making renditions again for ${missing} photo(s) missing them.`);
-			schedule();
+		.then(async (missing) => {
+			if (missing > 0) {
+				console.log(`[vitrine] Making renditions again for ${missing} photo(s) missing them.`);
+				schedule();
+			}
+			const added = await addFullWidths();
+			if (added > 0) console.log(`[vitrine] Added the full width of ${added} photo(s).`);
 		})
 		.catch((err: unknown) => console.error('[vitrine] Could not check for renditions:', err));
 }

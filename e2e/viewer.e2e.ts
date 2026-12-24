@@ -175,7 +175,7 @@ test('the details panel opens and closes', async ({ page }) => {
 });
 
 /** The largest rendition of the first seeded photograph. */
-const FULL = /\/i\/[^/]+\/2048\.webp$/;
+const FULL = /\/i\/[^/]+\/2400\.webp$/;
 
 /** Holds the full rendition back, or it arrives too fast to see what came before. */
 async function slowFull(page: Page, ms: number) {
@@ -207,7 +207,7 @@ test('an open photograph sharpens by itself, without going away first', async ({
 
 	await expect(img).toHaveAttribute('src', FULL, { timeout: 10_000 });
 	await expect(img).toBeVisible();
-	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2048);
+	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2400);
 
 	// Zooming in and out again keeps it. There is nothing left to load.
 	await img.dblclick();
