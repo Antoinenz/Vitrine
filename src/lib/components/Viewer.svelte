@@ -711,7 +711,10 @@
 					? new Date(String(value)).toLocaleDateString(undefined, {
 							year: 'numeric',
 							month: 'long',
-							day: 'numeric'
+							day: 'numeric',
+							// The camera's own date. It is stored as though it were UTC, so
+							// reading it as anything else can move an evening to the next day.
+							timeZone: 'UTC'
 						})
 					: key === 'location' && value && typeof value === 'object'
 						? `${(value as { lat: number }).lat.toFixed(4)}, ${(value as { lon: number }).lon.toFixed(4)}`
