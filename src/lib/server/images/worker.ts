@@ -12,6 +12,7 @@ import {
 	writeDerivative
 } from '../storage';
 import { processImage, renderOne, widthsFor } from './process';
+import { readable } from './heic';
 import { extractExif } from './exif';
 import { photoNotTrashed } from '../photo-store';
 
@@ -147,7 +148,8 @@ export async function addFullWidths(): Promise<number> {
 		if (missing.length === 0) continue;
 
 		try {
-			const original = await readFile(originalPath(photo.storageKey));
+			// Opened once here, or a HEIC would be decoded again for every format.
+			const original = await readable(await readFile(originalPath(photo.storageKey)));
 			for (const format of missing) {
 				const made = await renderOne(original, width, format);
 				const key = derivativeKey(photo.id, made.width, format);

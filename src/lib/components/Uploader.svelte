@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { enqueue } from '$lib/upload/queue.svelte';
 
 	/**
@@ -25,6 +26,27 @@
 	} = $props();
 
 	let inputEl: HTMLInputElement;
+
+	const FORMATS = 'image/jpeg,image/png,image/webp,image/avif,image/tiff';
+
+	/**
+	 * HEIC is offered everywhere except on the devices that make it.
+	 *
+	 * An iPhone or iPad asked for a list without it converts the photograph to JPEG
+	 * itself, and that is the better file to have: visitors download the original,
+	 * and plenty of computers cannot open HEIC. Anywhere else, leaving it out only
+	 * greys the file out in the picker.
+	 *
+	 * Decided on mount, so the server and the browser agree on the first render. An
+	 * iPad says it is a Mac, and is told apart by its touchscreen.
+	 */
+	let accept = $state(FORMATS);
+	onMount(() => {
+		const converts =
+			/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+			(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+		if (!converts) accept = `${FORMATS},image/heic,image/heif,.heic,.heif`;
+	});
 </script>
 
 <div class="uploader" class:centre={variant === 'centre'}>
@@ -38,18 +60,13 @@
 	</button>
 
 	{#if variant === 'centre'}
-		<p class="formats">JPEG, PNG, WebP, AVIF or TIFF</p>
+		<p class="formats">JPEG, HEIC, PNG, WebP, AVIF or TIFF</p>
 	{/if}
 
-	<!--
-		Named one by one rather than `image/*`, for the iPhone. Told that any image
-		will do, it hands over HEIC, which the server cannot read; given a list
-		without HEIC on it, it converts the photograph to JPEG itself.
-	-->
 	<input
 		bind:this={inputEl}
 		type="file"
-		accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
+		{accept}
 		multiple
 		hidden
 		onchange={(e) => {

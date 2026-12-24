@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import sharp from 'sharp';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -454,12 +454,19 @@ test('a folder dropped on the gallery becomes a collection of the same name', as
 	rmSync(dir, { recursive: true });
 });
 
-test('a HEIC photograph is refused with a reason', async ({ page }) => {
+test('a HEIC photograph is shown like any other', async ({ page }) => {
 	await signIn(page);
 	const collection = await makeCollection(page, 'From A Phone');
 	await page.goto(`/c/${collection.slug}`);
 
+	const file = readFileSync('src/lib/server/images/fixtures/iphone.heic').toString('base64');
 	// No type, which is what a browser says about HEIC on most systems.
-	await dropFile(page, 'IMG_0001.HEIC', Buffer.from('heic').toString('base64'), '');
-	await expect(page.getByText(/HEIC photographs can’t be read/)).toBeVisible();
+	await dropFile(page, 'IMG_0001.HEIC', file, '');
+
+	const image = page.locator('[data-photo] img');
+	await expect(image).toBeVisible({ timeout: 20_000 });
+	// Taken upright, so taller than wide.
+	await expect
+		.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalHeight > el.naturalWidth))
+		.toBe(true);
 });

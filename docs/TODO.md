@@ -107,9 +107,9 @@ were wrong.
       proxy's limit on one request, which is 100 MB on Cloudflare's free plan
 - [ ] Renaming a collection's address while photographs are on their way to it
       makes the rest fail with "Collection not found". They address it by slug
-- [ ] HEIC, which is refused with an explanation: the `sharp` npm installs is
-      built without the codec. An iPhone converts to JPEG by itself when choosing
-      photographs, so this is about files copied from one
+- [x] ~~HEIC was refused.~~ Decoded with libheif, compiled to WebAssembly, one
+      photograph at a time. The original is kept as it is, so a visitor who
+      downloads it gets a HEIC unless the collection strips metadata
 - [ ] Collection and photo management is thin and awkward in places — being
       replaced wholesale, see [design/admin-ui.md](design/admin-ui.md)
 - [x] ~~No interface for reordering collections.~~ Drag to reorder, from the

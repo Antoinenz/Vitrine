@@ -1,4 +1,5 @@
 import exifr from 'exifr';
+import sharp from 'sharp';
 import type { PhotoExif, MetadataField } from '../db/schema';
 
 /**
@@ -99,6 +100,20 @@ export interface ExtractedExif {
 }
 
 /**
+ * The part of a file that has the metadata in it, for exifr to read.
+ *
+ * It finds its own way through most formats, and gives up on HEIC and AVIF files
+ * laid out differently from the ones it was written against. sharp reads those
+ * containers properly, so it is asked for the block of EXIF instead.
+ */
+async function exifSource(file: Buffer): Promise<Buffer> {
+	if (file.toString('latin1', 4, 8) !== 'ftyp') return file;
+	const { exif } = await sharp(file).metadata();
+	if (!exif) return file;
+	return exif.toString('latin1', 0, 6) === 'Exif\0\0' ? exif.subarray(6) : exif;
+}
+
+/**
  * Reads EXIF from an image buffer. Never throws: a file with corrupt or absent
  * metadata is perfectly valid and must not fail an upload.
  */
@@ -107,7 +122,7 @@ export async function extractExif(buffer: Buffer): Promise<ExtractedExif> {
 
 	try {
 		raw =
-			(await exifr.parse(buffer, {
+			(await exifr.parse(await exifSource(buffer), {
 				pick: PICK,
 				// Ask for GPS so the artist *can* opt into showing location; it is
 				// withheld by default in `projectExif` and stripped from every
