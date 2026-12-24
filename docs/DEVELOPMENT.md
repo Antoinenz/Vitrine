@@ -19,6 +19,7 @@ The dev server runs on `http://localhost:5173` with hot reload, and creates its 
 | --------------------- | ----------------------------------------------- |
 | `npm run dev`         | Dev server with hot reload                      |
 | `npm run build`       | Production build                                |
+| `npm start`           | Run the production build, as an install does    |
 | `npm run preview`     | Serve the production build locally              |
 | `npm run check`       | Typecheck                                       |
 | `npm run lint`        | Prettier + ESLint                               |
@@ -62,6 +63,24 @@ Migrations are **generated** by drizzle-kit but **applied by the app** at startu
 Files land in `drizzle/` and are discovered by lexical filename sort, so the numeric prefix is what orders them. They run forward only.
 
 A migration that changes data rather than shape deserves a comment saying why it is safe. `0004_dated_at_is_an_override.sql` clears a column outright; it's justified in the file because every value in it had been machine-written and no interface for setting one had ever existed.
+
+## Releases
+
+```sh
+npm version minor            # or patch; commits and tags
+git push --follow-tags
+```
+
+First move what is under **Unreleased** in `CHANGELOG.md` to a heading with the new version number, because that is what the release will say. The tag starts `.github/workflows/release.yml`. It builds a bundle on x86-64 and ARM64, updates a running gallery to each of them, signs the sums and publishes the release. Every gallery can see it from then on.
+
+The signing key is the repository secret `VITRINE_SIGNING_KEY`, and its public half is `UPDATE_PUBLIC_KEY` in `src/lib/server/config.ts`. Losing the key means that no existing install can update itself again, so it has to be kept somewhere else as well.
+
+The same workflow runs on pull requests that touch any of this, up to but not including the signing. To try an update by hand:
+
+```sh
+npm run build && scripts/bundle.sh          # makes a .tar.gz; wants only production dependencies
+node scripts/try-update.mjs vitrine-*.tar.gz
+```
 
 ## Layout
 
