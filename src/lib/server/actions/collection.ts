@@ -1,8 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../db';
-import { profiles, type Collection, type User, type Visibility } from '../db/schema';
+import {
+	METADATA_FIELDS,
+	profiles,
+	type Collection,
+	type User,
+	type Visibility
+} from '../db/schema';
 import { VISIBILITIES } from '$lib/visibility';
 import { slugify, uniqueSlug, isReservedSlug } from '../slug';
+import { hashPassword } from '../auth';
 import { keyBetween, keysAfter } from '../sort-key';
 import { collectionOrder } from '../collection-order';
 import {
@@ -156,6 +163,89 @@ export function renameCollection(
 	return { slug, renamed: slug !== collection.slug };
 }
 
+/** `publishedAt` for a collection about to have this visibility. See `setVisibility`. */
+function publishedAt(collection: Collection, visibility: Visibility): Date | null {
+	return visibility === 'private' ? null : (collection.publishedAt ?? new Date());
+}
+
+/** A `<input type="date">`, which sends nothing at all when it is empty. */
+function dateFrom(value: string): Date | null {
+	if (!value) return null;
+	const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+	if (!date || Number.isNaN(date.getTime())) throw new CollectionInputError('That is not a date.');
+	return date;
+}
+
+/**
+ * Saves everything in a collection's settings.
+ *
+ * The form always sends all of it, so an absent checkbox means "off" rather than
+ * "leave alone". The password is the exception: it is stored as a hash and cannot
+ * be shown back, so an empty field has to mean that nothing was typed.
+ *
+ * The address is whatever the artist put in the field, never worked out again
+ * from the title. Renaming must not break a link that has already been sent.
+ */
+export async function saveSettings(
+	user: User,
+	id: string,
+	data: FormData,
+	database: typeof db = db
+): Promise<{ slug: string }> {
+	const text = (name: string) => String(data.get(name) ?? '').trim();
+	const on = (name: string) => data.get(name) === 'on';
+
+	const title = text('title');
+	if (!title) throw new CollectionInputError('The collection needs a title.');
+	if (title.length > 200) throw new CollectionInputError('That title is too long.');
+
+	const visibility = (text('visibility') || 'private') as Visibility;
+	if (!VISIBILITIES.has(visibility)) throw new CollectionInputError('Unknown visibility.');
+
+	const password = String(data.get('password') ?? '');
+	if (password && password.length < 6) {
+		throw new CollectionInputError('Use at least 6 characters for a share password.');
+	}
+	// Before the transaction, because it takes a while and transactions cannot wait.
+	const passwordHash = password ? await hashPassword(password) : null;
+
+	const datedAt = dateFrom(text('datedAt'));
+
+	return database.transaction((tx) => {
+		const collection = findOwnedById(user.id, id, tx);
+		if (!collection) throw new CollectionInputError('That collection no longer exists.');
+
+		const slug = slugify(text('slug') || title) || collection.slug;
+		if (isReservedSlug(slug)) {
+			throw new CollectionInputError(`"${slug}" is reserved. Choose another address.`);
+		}
+		if (slugTaken(user.id, slug, { exceptId: id, runner: tx })) {
+			throw new CollectionInputError(`Another collection already uses /c/${slug}.`);
+		}
+
+		updateCollection(
+			id,
+			{
+				title,
+				slug,
+				description: text('description').slice(0, 2000),
+				visibility,
+				publishedAt: publishedAt(collection, visibility),
+				datedAt,
+				downloadsEnabled: on('downloadsEnabled'),
+				zipEnabled: on('zipEnabled'),
+				stripExifOnDownload: on('stripExifOnDownload'),
+				// Only known fields are stored, so a crafted form cannot add a key that
+				// later slips through the allow-list.
+				metadataFields: METADATA_FIELDS.filter((f) => data.getAll('metadataFields').includes(f)),
+				...(passwordHash ? { passwordHash } : on('clearPassword') ? { passwordHash: null } : {})
+			},
+			tx
+		);
+		return { slug };
+	});
+}
+
 /**
  * Changes a collection's visibility, keeping `publishedAt` honest.
  *
@@ -170,14 +260,7 @@ export function setVisibility(user: User, id: string, visibility: Visibility, ru
 	const collection = findOwnedById(user.id, id, runner);
 	if (!collection) throw new CollectionInputError('That collection no longer exists.');
 
-	updateCollection(
-		id,
-		{
-			visibility,
-			publishedAt: visibility === 'private' ? null : (collection.publishedAt ?? new Date())
-		},
-		runner
-	);
+	updateCollection(id, { visibility, publishedAt: publishedAt(collection, visibility) }, runner);
 
 	return { visibility };
 }

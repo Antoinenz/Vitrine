@@ -2,16 +2,42 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { asc, eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
-import { profiles, users } from '$lib/server/db/schema';
+import { METADATA_FIELDS, profiles, users, type Collection } from '$lib/server/db/schema';
 import { collectionAccess } from '$lib/server/access';
 import { loadCollectionPhotos } from '$lib/server/photos';
 import { findBySlug, updateCollection } from '$lib/server/collections';
 import {
-	countUnfinished,
+	describePhoto,
 	findInCollection,
-	moveToTrash as movePhotosToTrash
+	moveToTrash as movePhotosToTrash,
+	ownerView,
+	placeBetween
 } from '$lib/server/photo-store';
+import { retryPhoto } from '$lib/server/images/worker';
 import { requireOwner, requireOwnedCollectionBySlug } from '$lib/server/guards';
+import { CollectionInputError, saveSettings } from '$lib/server/actions/collection';
+import { trash, TRASH_RETENTION_DAYS } from '$lib/server/actions/trash';
+
+/**
+ * What the settings and the photographs' own dialogs are filled in with.
+ *
+ * Built only for the artist, rather than hidden from everybody else in the
+ * markup: file names, failures and which metadata is being withheld are all
+ * things a visitor must never receive.
+ */
+function editing(collection: Collection) {
+	return {
+		datedAt: collection.datedAt?.toISOString().slice(0, 10) ?? '',
+		stripExifOnDownload: collection.stripExifOnDownload,
+		metadataFields: collection.metadataFields,
+		allMetadataFields: METADATA_FIELDS,
+		// Only whether there is one. The hash itself never leaves the server.
+		hasPassword: !!collection.passwordHash,
+		coverPhotoId: collection.coverPhotoId,
+		trashRetentionDays: TRASH_RETENTION_DAYS,
+		...ownerView(collection.id)
+	};
+}
 
 export const load: PageServerLoad = async ({ params, locals, cookies, url }) => {
 	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
@@ -49,38 +75,120 @@ export const load: PageServerLoad = async ({ params, locals, cookies, url }) => 
 			accentColor: profile?.accentColor ?? '#1c1917'
 		},
 		isOwner,
-		/**
-		 * Photographs that are here but cannot be shown yet, or at all. Null for a
-		 * visitor: a gallery does not tell its guests what is missing.
-		 *
-		 * The rest of the owner payload — dated date, metadata fields, whether a
-		 * share password is set — arrives with the collection editor. It is
-		 * deliberately not added speculatively, since every field here is one a
-		 * visitor must never receive.
-		 */
-		unfinished: isOwner ? countUnfinished(collection.id) : null
+		owner: isOwner ? editing(collection) : null
 	};
 };
+
+/** Who is asking and for what, checked again by every action below. */
+function owned({
+	locals,
+	params,
+	url
+}: {
+	locals: App.Locals;
+	params: { slug: string };
+	url: URL;
+}) {
+	const user = requireOwner(locals, url.pathname);
+	return { user, collection: requireOwnedCollectionBySlug(user.id, params.slug) };
+}
+
+const gone = () =>
+	fail(404, { scope: 'photos', message: 'That photograph is not in this collection.' });
 
 /**
  * Owner actions on the collection's own page.
  *
- * These are the first pieces of the workbench to move here. The page is public,
- * so every one of them re-establishes ownership rather than trusting that the
- * controls were only rendered for the artist — a hidden button is not access
- * control.
+ * The page is public, so every one of them establishes ownership again rather
+ * than trusting that the controls were only rendered for the artist. A hidden
+ * button is not access control.
  */
 export const actions: Actions = {
-	trashPhotos: async ({ locals, params, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
-		const collection = requireOwnedCollectionBySlug(user.id, params.slug);
+	settings: async (event) => {
+		const { user, collection } = owned(event);
+
+		let slug: string;
+		try {
+			({ slug } = await saveSettings(user, collection.id, await event.request.formData()));
+		} catch (err) {
+			if (err instanceof CollectionInputError) {
+				return fail(400, { scope: 'settings', message: err.message });
+			}
+			throw err;
+		}
+
+		// The page it was sent from is no longer there.
+		if (slug !== collection.slug) redirect(303, `/c/${slug}`);
+		return { scope: 'settings', saved: true };
+	},
+
+	/**
+	 * Moves a photograph between two others.
+	 *
+	 * The browser names the neighbours rather than a position, so the server writes
+	 * one key instead of renumbering, and two tabs cannot disagree about what the
+	 * fifth photograph is.
+	 */
+	reorder: async (event) => {
+		const { collection } = owned(event);
+		const data = await event.request.formData();
+		const photoId = String(data.get('id') ?? '');
+		if (!findInCollection(photoId, collection.id)) return gone();
+
+		// In one transaction, because it may have to renumber the whole collection.
+		const placed = db.transaction((tx) =>
+			placeBetween(
+				collection.id,
+				photoId,
+				String(data.get('before') ?? '') || null,
+				String(data.get('after') ?? '') || null,
+				tx
+			)
+		);
+		if (!placed) {
+			return fail(409, {
+				scope: 'photos',
+				message: 'The order changed somewhere else. This is how it is now.'
+			});
+		}
+
+		updateCollection(collection.id, {});
+		return { scope: 'photos' };
+	},
+
+	describe: async (event) => {
+		const { collection } = owned(event);
+		const data = await event.request.formData();
+		const words = (name: string) =>
+			String(data.get(name) ?? '')
+				.trim()
+				.slice(0, 500);
+
+		const saved = describePhoto(collection.id, String(data.get('photoId') ?? ''), {
+			caption: words('caption'),
+			altText: words('altText')
+		});
+		return saved ? { scope: 'photos' } : gone();
+	},
+
+	retry: async (event) => {
+		const { collection } = owned(event);
+		const photoId = String((await event.request.formData()).get('photoId') ?? '');
+		if (!findInCollection(photoId, collection.id)) return gone();
+
+		retryPhoto(photoId);
+		return { scope: 'photos' };
+	},
+
+	trashPhotos: async (event) => {
+		const { collection } = owned(event);
 
 		/**
 		 * Ids arrive as one field rather than repeated ones, so a selection of any
 		 * size is a single form submission and the whole discard either happens or
 		 * does not.
 		 */
-		const ids = String((await request.formData()).get('ids') ?? '')
+		const ids = String((await event.request.formData()).get('ids') ?? '')
 			.split(',')
 			.map((id) => id.trim())
 			.filter(Boolean);
@@ -97,16 +205,19 @@ export const actions: Actions = {
 		return { scope: 'photos', trashed };
 	},
 
-	setCover: async ({ locals, params, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
-		const collection = requireOwnedCollectionBySlug(user.id, params.slug);
-		const photoId = String((await request.formData()).get('photoId') ?? '');
-
-		if (!findInCollection(photoId, collection.id)) {
-			return fail(404, { scope: 'photos', message: 'That photograph is not in this collection.' });
-		}
+	setCover: async (event) => {
+		const { collection } = owned(event);
+		const photoId = String((await event.request.formData()).get('photoId') ?? '');
+		if (!findInCollection(photoId, collection.id)) return gone();
 
 		updateCollection(collection.id, { coverPhotoId: photoId });
 		return { scope: 'photos', cover: true };
+	},
+
+	/** Moved, not destroyed. Nothing is deleted until the trash is emptied. */
+	trash: async (event) => {
+		const { user, collection } = owned(event);
+		trash(user.id, collection.id);
+		redirect(303, '/');
 	}
 };

@@ -100,20 +100,36 @@ export function countForCollection(collectionId: string, runner: Runner = db): n
 	return row?.count ?? 0;
 }
 
-/** Photographs still being processed, and those that could not be. */
-export function countUnfinished(
+/** What the artist needs to know about a photograph, and no visitor is told. */
+export interface OwnerPhoto {
+	name: string;
+	bytes: number;
+	/** As typed. `PhotoView.alt` falls back to the caption, which is not editable. */
+	altText: string;
+}
+
+/**
+ * The artist's side of a collection: every photograph's own details, how many are
+ * still being processed, and which could not be, with the reason.
+ */
+export function ownerView(
 	collectionId: string,
 	runner: Runner = db
-): { pending: number; failed: number } {
-	const rows = runner
-		.select({ status: photos.status, n: sql<number>`count(*)` })
-		.from(photos)
-		.where(and(eq(photos.collectionId, collectionId), photoNotTrashed))
-		.groupBy(photos.status)
-		.all();
-	const of = (status: Photo['status']) => rows.find((row) => row.status === status)?.n ?? 0;
+): {
+	photos: Record<string, OwnerPhoto>;
+	pending: number;
+	failed: { id: string; name: string; bytes: number; error: string }[];
+} {
+	const rows = listForCollection(collectionId, runner);
+	const own = (p: Photo) => ({ name: p.originalName, bytes: p.bytes, altText: p.altText });
 
-	return { pending: of('pending') + of('processing'), failed: of('failed') };
+	return {
+		photos: Object.fromEntries(rows.filter((p) => p.status === 'ready').map((p) => [p.id, own(p)])),
+		pending: rows.filter((p) => p.status === 'pending' || p.status === 'processing').length,
+		failed: rows
+			.filter((p) => p.status === 'failed')
+			.map((p) => ({ id: p.id, name: p.originalName, bytes: p.bytes, error: p.error ?? '' }))
+	};
 }
 
 /** Counts for several collections at once. */
@@ -330,6 +346,18 @@ export function placeBetween(
 		.set({ sortKey: keyBetween(before, after) })
 		.where(and(eq(photos.id, photoId), eq(photos.collectionId, collectionId), photoNotTrashed))
 		.run();
+	return true;
+}
+
+/** Saves a photograph's words. False when it is not in this collection. */
+export function describePhoto(
+	collectionId: string,
+	photoId: string,
+	words: { caption: string; altText: string },
+	runner: Runner = db
+): boolean {
+	if (!findInCollection(photoId, collectionId, runner)) return false;
+	runner.update(photos).set(words).where(eq(photos.id, photoId)).run();
 	return true;
 }
 
