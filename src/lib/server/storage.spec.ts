@@ -8,12 +8,22 @@ import {
 	derivativePath,
 	derivativeKey,
 	writeDerivative,
-	exists
+	exists,
+	requireRoomFor,
+	DiskFullError
 } from './storage';
 
 function streamOf(text: string) {
 	return Readable.from([Buffer.from(text)]);
 }
+
+describe('requireRoomFor', () => {
+	it('refuses what would fill the disk, and leaves room besides', async () => {
+		await expect(requireRoomFor(1, 0)).resolves.toBeUndefined();
+		await expect(requireRoomFor(2 ** 60, 0)).rejects.toThrow(DiskFullError);
+		await expect(requireRoomFor(1, 2 ** 60)).rejects.toThrow(DiskFullError);
+	});
+});
 
 describe('storeOriginal', () => {
 	it('stores a file and reports its size and checksums', async () => {

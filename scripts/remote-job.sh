@@ -48,7 +48,13 @@ case $MODE in
 		;;
 	test)
 		# The browser first: the unit suite has a browser project of its own.
-		npx playwright install chromium >&2
+		npx playwright install chromium webkit >&2
+		# Safari's engine wants one library this host does not have. Unpacked in here
+		# rather than installed, for the same reason as everything else.
+		mkdir "$WORK/libs"
+		(cd "$WORK/libs" && apt-get download libwoff1 >&2 && dpkg -x libwoff1*.deb .)
+		LD_LIBRARY_PATH=$(dirname "$(find "$WORK/libs" -name 'libwoff2dec.so*' | head -1)")
+		export LD_LIBRARY_PATH PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
 		# Half a gigabyte has just been written, and the first test to ask for its
 		# database to be safely on disk would wait behind all of it, past its limit.
 		sync

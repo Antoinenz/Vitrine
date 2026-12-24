@@ -27,10 +27,10 @@ Early development. It works end to end and it has been run in anger by exactly o
 | Downloads, collection ZIP, metadata control     | ✅ Solid                                                    |
 | Capture-date ordering, sitemap, link previews   | ✅ Solid                                                    |
 | Stack → grid transition, 3D hover               | ✅ Solid — see the note on browser extensions below         |
-| Uploading                                       | ⚠️ Works, not production ready — needs failure handling     |
+| Uploading                                       | ✅ Survives reloads, dropped connections and full disks     |
 | Collection and photo management                 | ⚠️ Works, not production ready — thin and awkward in places |
 | Reordering photographs within a collection      | ✅ Drag to arrange                                          |
-| Reordering collections themselves               | ⬜ "Custom order" exists in the database, no interface yet  |
+| Reordering collections themselves               | ✅ Drag to arrange, from the context menu                   |
 | Object storage (S3 / R2)                        | ⬜ Planned                                                  |
 | Video                                           | ⬜ Planned                                                  |
 | Watermarking                                    | ⬜ Planned                                                  |

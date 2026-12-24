@@ -1,9 +1,18 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import {
 		items,
+		hold as held,
 		enqueue,
 		activeCount,
 		failedItems,
+		worthStayingFor,
+		resume,
+		carryOn,
+		cancelAll,
 		retry,
 		clearFinished
 	} from '$lib/upload/queue.svelte';
@@ -27,6 +36,28 @@
 	const target = $derived(dropTarget());
 	const active = $derived(activeCount());
 	const failed = $derived(failedItems());
+	const signInHref = $derived(`${resolve('/login')}?next=${encodeURIComponent(page.url.pathname)}`);
+
+	// Whatever an earlier page left unfinished.
+	onMount(resume);
+
+	/**
+	 * And what stopped because the session ran out. Being mounted says nothing
+	 * about that: going to sign in and coming back are both navigations within
+	 * the app, and this stays put through the two of them.
+	 */
+	afterNavigate((nav) => {
+		if (nav.from?.route.id === '/login') resume();
+	});
+
+	/**
+	 * Nothing would be lost, only put off until the gallery is next open. But
+	 * closing the window on sixty photographs is usually a mistake, and the
+	 * browser gives no way of telling that apart from a reload.
+	 */
+	function onBeforeUnload(e: BeforeUnloadEvent) {
+		if (worthStayingFor()) e.preventDefault();
+	}
 
 	/**
 	 * `dragleave` fires every time the pointer crosses *any* element boundary, so
@@ -103,6 +134,7 @@
 	ondrop={onDrop}
 	ondragend={reset}
 	onblur={reset}
+	onbeforeunload={onBeforeUnload}
 />
 
 {#if dragging && target}
@@ -128,7 +160,11 @@
 	<aside class="panel" aria-live="polite">
 		<div class="head">
 			<span>
-				{#if active > 0}
+				{#if held.stopped}
+					Stopped with {active} left to upload
+				{:else if held.offline && active > 0}
+					Waiting for the connection…
+				{:else if active > 0}
 					Uploading {active} of {items.length}…
 				{:else}
 					{items.length} file{items.length === 1 ? '' : 's'}
@@ -137,8 +173,26 @@
 			</span>
 			{#if active === 0}
 				<button type="button" onclick={clearFinished}>Clear</button>
+			{:else}
+				<button type="button" onclick={() => void cancelAll()}>Cancel</button>
 			{/if}
 		</div>
+
+		{#if held.stopped}
+			<p class="notice">
+				{held.stopped.reason}
+				{#if held.stopped.signedOut}
+					<!-- `next` is built from the current path, which `resolve()` can't
+					     express since it takes route IDs rather than URLs. -->
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+					<a href={signInHref}>Sign in</a> and the rest will carry on.
+				{:else}
+					<button type="button" onclick={carryOn}>Try again</button>
+				{/if}
+			</p>
+		{:else if held.offline && active > 0}
+			<p class="notice">Uploading carries on by itself once the gallery can be reached.</p>
+		{/if}
 
 		<ul>
 			{#each items as item (item.id)}
@@ -215,7 +269,16 @@
 		border-bottom: 1px solid var(--color-hairline);
 	}
 
+	.notice {
+		margin: 0;
+		padding: 0.5rem 0.75rem;
+		font-size: 0.8rem;
+		line-height: 1.45;
+		border-bottom: 1px solid var(--color-hairline);
+	}
+
 	.head button,
+	.notice button,
 	li button {
 		font: inherit;
 		font-size: 0.75rem;

@@ -46,7 +46,16 @@ export interface PhotoView {
 	 * fixed name was a broken thumbnail in both.
 	 */
 	thumbSrc: string;
-	/** Largest rendition, for the viewer once someone zooms in. */
+	/**
+	 * What the viewer opens with, while `zoomSrc` arrives behind it.
+	 *
+	 * WebP at a grid's size wherever there is one, because on most screens that
+	 * is the file the grid has just shown, and it is on screen without a request.
+	 * `src` was neither: a JPEG nothing had loaded yet, and on an install that
+	 * makes JPEGs at every width, the largest of them.
+	 */
+	previewSrc: string;
+	/** Largest rendition, which the viewer replaces the preview with. */
 	zoomSrc: string;
 	/**
 	 * URL for link-preview scrapers. Derived from what was actually generated
@@ -62,6 +71,9 @@ const MIME: Record<string, string> = {
 	webp: 'image/webp',
 	jpeg: 'image/jpeg'
 };
+
+/** Wide enough to look right on a laptop, small enough to be there at once. */
+const PREVIEW_WIDTH = 1280;
 
 /** Preference order when several formats exist. Smallest-first wins in <picture>. */
 const FORMAT_ORDER = ['avif', 'webp', 'jpeg'];
@@ -212,6 +224,11 @@ export function buildPhotoViews(
 
 		const thumb = smallest(mine);
 
+		const previewFormat = (['webp', 'jpeg', 'avif'] as const).find((f) => widthsFor.has(f));
+		const previewWidths = (previewFormat && widthsFor.get(previewFormat)) ?? [];
+		const previewWidth =
+			[...previewWidths].reverse().find((w) => w <= PREVIEW_WIDTH) ?? previewWidths[0];
+
 		// Preview scrapers lag browsers on format support, so JPEG is preferred
 		// here even though it's the largest — but only at a width that exists.
 		const socialFormat = widthsFor.has('jpeg') ? 'jpeg' : fallbackFormat;
@@ -235,6 +252,7 @@ export function buildPhotoViews(
 			src: `/i/${photo.id}/${maxWidth}.${fallbackFormat}`,
 			maxWidth,
 			thumbSrc: `/i/${photo.id}/${thumb?.width ?? maxWidth}.${thumb?.format ?? fallbackFormat}`,
+			previewSrc: `/i/${photo.id}/${previewWidth ?? maxWidth}.${previewFormat ?? fallbackFormat}`,
 			zoomSrc: `/i/${photo.id}/${zoomWidth}.${zoomFormat}`,
 			socialSrc: `/i/${photo.id}/${socialWidth}.${socialFormat}`,
 			exif: projectExif(photo.exif, collection.metadataFields)

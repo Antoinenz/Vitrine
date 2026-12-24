@@ -50,9 +50,13 @@ beforeEach(() => {
 		.run();
 });
 
-async function add(id: string, status: 'pending' | 'processing' | 'ready' = 'pending') {
+async function add(
+	id: string,
+	status: 'pending' | 'processing' | 'ready' = 'pending',
+	width = 700
+) {
 	const body = await sharp({
-		create: { width: 700, height: 500, channels: 3, background: '#357' }
+		create: { width, height: 500, channels: 3, background: '#357' }
 	})
 		.jpeg()
 		.toBuffer();
@@ -112,6 +116,29 @@ describe('the worker', () => {
 
 		expect(await m.worker.requeueMissing()).toBe(0);
 		expect(status('p1')).toBe('ready');
+	});
+
+	it('adds the full width to a photograph made before there was one', async () => {
+		await add('older', 'pending', 900);
+		await processed('older');
+		const widths = () =>
+			m.db
+				.select()
+				.from(m.schema.derivatives)
+				.where(eq(m.schema.derivatives.photoId, 'older'))
+				.all()
+				.filter((d) => d.format === 'webp')
+				.map((d) => d.width)
+				.sort((a, b) => a - b);
+		expect(widths()).toEqual([320, 640, 900]);
+		expect(await m.worker.addFullWidths()).toBe(0);
+
+		m.db.delete(m.schema.derivatives).where(eq(m.schema.derivatives.width, 900)).run();
+		expect(await m.worker.addFullWidths()).toBe(1);
+		// Shown all along, and not queued to be made again.
+		expect(status('older')).toBe('ready');
+		expect(widths()).toEqual([320, 640, 900]);
+		for (const file of files('older')) expect(await m.storage.exists(file)).toBe(true);
 	});
 
 	it('picks up a photograph restored before it was processed', async () => {

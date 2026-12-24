@@ -86,13 +86,42 @@ sharp.concurrency(1);
  */
 export const READS_HEIC = !!sharp.format.heif?.input.fileSuffix?.includes('.heic');
 
+/**
+ * The widths to make for a photograph this wide.
+ *
+ * The ladder, and then the photograph's own width when the ladder stops well
+ * short of it. The steps are far apart at the top, so without that a scan
+ * 3700px wide was never shown at more than 2048, and close to half of what the
+ * artist uploaded could not be seen by zooming in on it.
+ */
+export function widthsFor(width: number): number[] {
+	const widths: number[] = DERIVATIVE_WIDTHS.filter((w) => w <= width);
+	const widest = widths.at(-1) ?? 0;
+	const most = DERIVATIVE_WIDTHS[DERIVATIVE_WIDTHS.length - 1];
+	// Also what a photograph narrower than the first step is served as.
+	if (width < most && width > widest * 1.1) widths.push(width);
+	return widths;
+}
+
+async function render(base: Sharp, width: number, format: ImageFormat): Promise<Rendition> {
+	const { data, info } = await ENCODERS[format](
+		base.clone().resize(width, undefined, { withoutEnlargement: true, fit: 'inside' })
+	).toBuffer({ resolveWithObject: true });
+	return { width: info.width, height: info.height, format, data };
+}
+
+/** One rendition by itself, for a photograph that already has the others. */
+export function renderOne(input: Buffer, width: number, format: ImageFormat): Promise<Rendition> {
+	return render(sharp(input, { failOn: 'none' }).rotate(), width, format);
+}
+
 /** Width of the JPEG generated for link previews. */
 export const SOCIAL_WIDTH = 1280;
 
 /**
  * Generates every rendition for one image, plus its placeholder data.
  *
- * Widths larger than the source are skipped rather than upscaled — enlarging a
+ * Never wider than the source — enlarging a
  * photo produces a bigger file that looks worse than the original.
  */
 export async function processImage(input: Buffer): Promise<ProcessedImage> {
@@ -127,26 +156,13 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
 		computeDominantColor(base)
 	]);
 
-	const targetWidths = DERIVATIVE_WIDTHS.filter((w) => w <= width);
-	// A photo smaller than the narrowest rendition still needs one file to serve.
-	if (targetWidths.length === 0) targetWidths.push(width as never);
-
 	const renditions: Rendition[] = [];
 
 	// Sequential on purpose: `sharp.concurrency(1)` plus the worker's own
 	// parallelism already saturates the CPU. Fanning out here as well would
 	// multiply peak memory by the number of widths for no throughput gain.
-	for (const targetWidth of targetWidths) {
-		const resized = base
-			.clone()
-			.resize(targetWidth, undefined, { withoutEnlargement: true, fit: 'inside' });
-
-		for (const format of IMAGE_FORMATS) {
-			const { data, info } = await ENCODERS[format](resized.clone()).toBuffer({
-				resolveWithObject: true
-			});
-			renditions.push({ width: info.width, height: info.height, format, data });
-		}
+	for (const target of widthsFor(width)) {
+		for (const format of IMAGE_FORMATS) renditions.push(await render(base, target, format));
 	}
 
 	/**
@@ -159,12 +175,7 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
 	 * that work.
 	 */
 	if (!IMAGE_FORMATS.includes('jpeg')) {
-		const socialWidth = Math.min(SOCIAL_WIDTH, width);
-		const { data, info } = await ENCODERS.jpeg(
-			base.clone().resize(socialWidth, undefined, { withoutEnlargement: true, fit: 'inside' })
-		).toBuffer({ resolveWithObject: true });
-
-		renditions.push({ width: info.width, height: info.height, format: 'jpeg', data });
+		renditions.push(await render(base, Math.min(SOCIAL_WIDTH, width), 'jpeg'));
 	}
 
 	return { width, height, thumbhash, dominantColor, renditions };

@@ -32,9 +32,10 @@ measured, not guessed.
       metadata fields and download settings should move into the gallery, and
       the route go. Needs a design conversation first.
 
-- [ ] **Uploading needs failure handling** before anyone else can be told to run
-      this. It is the weakest part of the app and the one most likely to lose
-      someone's work.
+- [x] ~~**Uploading needs failure handling.**~~ An upload now survives a reload,
+      a closed tab, a dropped connection, a server restart, an expired session
+      and a full disk. How is in
+      [architecture](ARCHITECTURE.md#an-upload-is-finished-when-the-server-says-so)
 
 ## Motion and performance
 
@@ -97,11 +98,15 @@ were wrong.
 - [x] ~~Dropping a folder did nothing.~~ Folders are read, subfolders included,
       and the collection is named after the folder
 
-- [ ] Failure handling on upload: what happens on a dropped connection, a full
-      disk. A file `sharp` cannot decode is counted on the collection's page and
-      explained in the workbench
-- [ ] Progress and recovery that survive a page reload mid-upload. Nothing warns
-      about leaving the page either
+- [x] ~~A dropped connection, a full disk or a reload lost the rest of an
+      upload.~~ Waiting files are kept in the browser and carried on with. A file
+      `sharp` cannot decode is counted on the collection's page and explained in
+      the workbench
+- [ ] A single file starts again from its first byte. Sending it in pieces would
+      matter for very large scans on a poor connection, and would also get past a
+      proxy's limit on one request, which is 100 MB on Cloudflare's free plan
+- [ ] Renaming a collection's address while photographs are on their way to it
+      makes the rest fail with "Collection not found". They address it by slug
 - [ ] HEIC, which is refused with an explanation: the `sharp` npm installs is
       built without the codec. An iPhone converts to JPEG by itself when choosing
       photographs, so this is about files copied from one
@@ -134,19 +139,20 @@ were wrong.
       `deleted_at`, so the page 404'd while the images and originals did not.
       The guard test now covers joins as well as direct queries
 
-- [ ] The viewer shows a 1280px JPEG on an install without AVIF or JPEG in
-      `IMAGE_FORMATS`: `src` prefers JPEG, and the only one is the link preview's.
-      Soft on a large screen until zoomed
+- [x] ~~The viewer showed a 1280px JPEG until zoomed.~~ It opens on the WebP the
+      grid has already loaded and replaces it with the largest rendition as soon
+      as that arrives, zoomed or not
 
-- [ ] `viewer.e2e.ts` "a modified click still opens a real tab" fails roughly one
-      run in three. Pre-existing, and hardened twice already — first for clicking
-      through the arrival animation, then for a background tab that stays on
-      `about:blank`. What times out now is `context.waitForEvent('page')`, so the
-      popup is never created at all. Passes alone every time
+- [x] ~~The viewer was laid out wider than the window in Safari.~~ Every browser
+      test ran in Chromium, so nothing noticed. `e2e/safari.e2e.ts` runs in WebKit
 
-- [ ] `docs/screenshots` is about 13 MB of full-resolution PNGs displayed at
-      380px. Downscaling to ~1200px would make cloning the repository markedly
-      cheaper
+- [x] ~~`viewer.e2e.ts` "a modified click still opens a real tab" failed one full
+      run in three.~~ It waited for Chromium to report a background tab, which on
+      a busy machine it sometimes never does. It now checks that the click is
+      left to the browser, which is the part that is ours
+
+- [x] ~~`docs/screenshots` was 13 MB of full-resolution PNGs shown at 380px.~~
+      1200px WebP
 - [x] ~~The e2e sign-in occasionally fails and passes on a re-run.~~ Found: the
       login form bound the email with `value`, which Svelte re-applies during
       hydration, discarding anything typed or autofilled before the JavaScript
@@ -154,8 +160,6 @@ were wrong.
       with `defaultValue`. Both earlier theories (rate limiting, a slow machine)
       were wrong, and the thing that settled it was the page state captured at
       the moment of failure: email empty, password full, no error shown
-- [ ] `npm run lint` currently reports formatting in `README.md` and
-      `migrations.spec.ts`
 
 ## Decisions waiting on a person
 

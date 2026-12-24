@@ -10,7 +10,7 @@ You log in, upload photographs into collections and choose what's public. Visito
 
 <br>
 
-<img src="docs/screenshots/gallery.png" width="380" alt="The artist page, with each collection shown as a tilted stack of photographs" /> &nbsp; <img src="docs/screenshots/viewer.png" width="380" alt="The photo viewer, with a filmstrip along the bottom and details, download and close controls" />
+<img src="docs/screenshots/gallery.webp" width="380" alt="The artist page, with each collection shown as a tilted stack of photographs" /> &nbsp; <img src="docs/screenshots/viewer.webp" width="380" alt="The photo viewer, with a filmstrip along the bottom and details, download and close controls" />
 
 </div>
 
@@ -59,7 +59,7 @@ Your gallery is at `http://localhost:3000`.
 4. **New collection**, then drag a folder of photographs anywhere onto the page
 5. Set the collection to **public** when you're happy with it
 
-<img src="docs/screenshots/sign-in.png" width="600" alt="The Vitrine sign-in form" />
+<img src="docs/screenshots/sign-in.webp" width="600" alt="The Vitrine sign-in form" />
 
 New collections start private, so nothing is published until you say so.
 
@@ -85,7 +85,7 @@ Getting this wrong is the single most common setup problem — the gallery brows
 
 ## Status
 
-**Early development.** It works end to end — sign in, upload, publish, browse, download — and has been run in anger by exactly one person, its author. Back up `DATA_DIR` and expect rough edges, particularly in uploading and collection management. The [roadmap](docs/ROADMAP.md#where-it-is-today) is honest about which parts are solid and which aren't.
+**Early development.** It works end to end — sign in, upload, publish, browse, download — and has been run in anger by exactly one person, its author. Back up `DATA_DIR` and expect rough edges, particularly in collection management. The [roadmap](docs/ROADMAP.md#where-it-is-today) is honest about which parts are solid and which aren't.
 
 ## Screenshots
 
@@ -93,17 +93,17 @@ Getting this wrong is the single most common setup problem — the gallery brows
 <summary>More screenshots</summary>
 <br>
 
-<img src="docs/screenshots/gallery-hover.png" width="380" alt="The artist page with one collection under the cursor" /> &nbsp; <img src="docs/screenshots/stack-summer-lights.png" width="380" alt="A stack of photographs at rest" />
+<img src="docs/screenshots/gallery-hover.webp" width="380" alt="The artist page with one collection under the cursor" /> &nbsp; <img src="docs/screenshots/stack-summer-lights.webp" width="380" alt="A stack of photographs at rest" />
 
-<img src="docs/screenshots/collection-grid.png" width="380" alt="A collection opened into its grid of photographs" /> &nbsp; <img src="docs/screenshots/collection-grid-mixed.png" width="380" alt="A collection grid mixing portrait, landscape and panoramic photographs" />
+<img src="docs/screenshots/collection-grid.webp" width="380" alt="A collection opened into its grid of photographs" /> &nbsp; <img src="docs/screenshots/collection-grid-mixed.webp" width="380" alt="A collection grid mixing portrait, landscape and panoramic photographs" />
 
-<img src="docs/screenshots/stack-auckland.png" width="380" alt="A stack mixing portrait and landscape photographs" /> &nbsp; <img src="docs/screenshots/stack-michael-jackson.png" width="380" alt="A stack tilted in 3D toward the cursor" />
+<img src="docs/screenshots/stack-auckland.webp" width="380" alt="A stack mixing portrait and landscape photographs" /> &nbsp; <img src="docs/screenshots/stack-michael-jackson.webp" width="380" alt="A stack tilted in 3D toward the cursor" />
 
-<img src="docs/screenshots/collection-topbar.png" width="380" alt="The collection name and a back link in a bar that appears once the page is scrolled" /> &nbsp; <img src="docs/screenshots/viewer-portrait.png" width="380" alt="The viewer showing a portrait photograph" />
+<img src="docs/screenshots/collection-topbar.webp" width="380" alt="The collection name and a back link in a bar that appears once the page is scrolled" /> &nbsp; <img src="docs/screenshots/viewer-portrait.webp" width="380" alt="The viewer showing a portrait photograph" />
 
-<img src="docs/screenshots/viewer-details.png" width="380" alt="The viewer with the details panel open, showing camera, lens, focal length, aperture, shutter, ISO and capture date" /> &nbsp; <img src="docs/screenshots/viewer-filmstrip.png" width="380" alt="The viewer part-way through a collection, the filmstrip keeping the selected frame centred" />
+<img src="docs/screenshots/viewer-details.webp" width="380" alt="The viewer with the details panel open, showing camera, lens, focal length, aperture, shutter, ISO and capture date" /> &nbsp; <img src="docs/screenshots/viewer-filmstrip.webp" width="380" alt="The viewer part-way through a collection, the filmstrip keeping the selected frame centred" />
 
-<img src="docs/screenshots/owner-controls.png" width="380" alt="The artist page signed in, with edit profile and new collection controls" /> &nbsp; <img src="docs/screenshots/settings.png" width="380" alt="Site settings — footer note, licence, footer links and legal pages" />
+<img src="docs/screenshots/owner-controls.webp" width="380" alt="The artist page signed in, with edit profile and new collection controls" /> &nbsp; <img src="docs/screenshots/settings.webp" width="380" alt="Site settings — footer note, licence, footer links and legal pages" />
 
 (Screenshots taken of a pre-release version of Vitrine)
 

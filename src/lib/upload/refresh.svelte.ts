@@ -1,5 +1,5 @@
 import { refreshPage } from '../refresh-page';
-import { activeCount } from './queue.svelte';
+import { hold, sending } from './queue.svelte';
 
 const INTERVAL_MS = 2000;
 
@@ -17,12 +17,13 @@ const INTERVAL_MS = 2000;
  * stream is one more thing a proxy in front of the gallery could buffer.
  *
  * Not while files are still going up. If a refresh does go wrong the page is
- * loaded again, and that would take the rest of the queue with it.
+ * loaded again, and every transfer would have to start over. Nor once the
+ * session has run out, when the page that came back would be a visitor's.
  *
  * Call during component setup.
  */
 export function refreshWhile(processing: () => boolean) {
-	const waiting = $derived(processing() && activeCount() === 0);
+	const waiting = $derived(processing() && !sending() && !hold.stopped?.signedOut);
 
 	$effect(() => {
 		if (!waiting) return;

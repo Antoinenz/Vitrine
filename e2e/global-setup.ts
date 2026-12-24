@@ -48,7 +48,8 @@ async function photo(width: number, height: number): Promise<Buffer> {
 }
 
 const SIZES: [number, number][] = [
-	[1200, 800],
+	// Wider than the preview the viewer opens with, so there is a finer one to load.
+	[2400, 1600],
 	[800, 1200],
 	[1000, 1000],
 	[1400, 900],
