@@ -4,7 +4,6 @@ import { db } from '../db';
 import { photos, derivatives, type Photo } from '../db/schema';
 import { IMAGE_FORMATS, WORKER_CONCURRENCY } from '../config';
 import {
-	originalPath,
 	derivativeKey,
 	derivativePath,
 	filmKey,
@@ -14,6 +13,8 @@ import {
 	exists,
 	writeDerivative
 } from '../storage';
+import { hasOriginal, withOriginal } from '../originals';
+import { sendSoon } from '../moving';
 import { processImage, renderOne, widthsFor } from './process';
 import { readable } from './heic';
 import { extractExif } from './exif';
@@ -117,7 +118,7 @@ export async function requeueMissing(): Promise<number> {
 		const all = photo.videoKey ? [...files, photo.videoKey] : files;
 		const present = await Promise.all(all.map((key) => exists(derivativePath(key))));
 		if (files.length > 0 && present.every(Boolean)) continue;
-		if (!(await exists(originalPath(photo.storageKey)))) continue;
+		if (!(await hasOriginal(photo.storageKey))) continue;
 
 		db.update(photos)
 			.set({ status: 'pending', error: null })
@@ -175,7 +176,9 @@ export async function addFullWidths(): Promise<number> {
 
 		try {
 			// Opened once here, or a HEIC would be decoded again for every format.
-			const original = await readable(await readFile(originalPath(photo.storageKey)));
+			const original = await withOriginal(photo.storageKey, async (path) =>
+				readable(await readFile(path))
+			);
 			for (const format of missing) {
 				const made = await renderOne(original, width, format, mark);
 				const key = derivativeKey(photo.id, made.width, format, photo.mark);
@@ -295,8 +298,7 @@ async function processPhoto(path: string, mark: Mark | null) {
 }
 
 /** The film, and its poster, which from there on is a photograph like any other. */
-async function processVideo(photo: Photo, mark: Mark | null) {
-	const path = originalPath(photo.storageKey);
+async function processVideo(photo: Photo, path: string, mark: Mark | null) {
 	const found = await probe(path);
 	const processed = await processImage(await posterOf(path, found), mark);
 
@@ -326,10 +328,9 @@ async function processOne(photoId: string): Promise<void> {
 	}
 
 	const mark = watermarkFor(photoId);
-	const { processed, exif, film } =
-		photo.kind === 'video'
-			? await processVideo(photo, mark)
-			: await processPhoto(originalPath(photo.storageKey), mark);
+	const { processed, exif, film } = await withOriginal(photo.storageKey, async (path) =>
+		photo.kind === 'video' ? processVideo(photo, path, mark) : processPhoto(path, mark)
+	);
 
 	const rows = await Promise.all(
 		processed.renditions.map(async (r) => {
@@ -393,6 +394,9 @@ async function processOne(photoId: string): Promise<void> {
 	for (const storageKey of kept) {
 		if (!current.has(storageKey)) await deleteDerivative(storageKey);
 	}
+
+	// Only what is new. The rest is wherever it was put, and stays there.
+	if (!photo.width) sendSoon(photo.storageKey);
 }
 
 async function drain(): Promise<void> {

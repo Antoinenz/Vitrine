@@ -10,5 +10,6 @@ The first numbered version. Installs from before it have to be updated by hand o
 - **Watermarks.** Words or a picture, made in the site settings and switched on per collection. Your originals are not changed.
 - **Videos**, in the same collections as photographs, where ffmpeg is installed. The Docker image has it.
 - **Accounts for other people**, by invitation from the site settings. An editor works on collections, and an admin on the site as well.
+- **Originals in a bucket**, such as Cloudflare R2 or Amazon S3, for a server with little room. Off unless [set up](docs/CONFIGURATION.md#originals-in-a-bucket).
 - **HEIC photographs**, straight from an iPhone.
 - **Collection settings, reordering and captions** are on the collection's own page.

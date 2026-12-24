@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { createReadStream } from 'node:fs';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -10,7 +11,8 @@ import type { RequestHandler } from './$types';
 import { galleryOwner } from '$lib/server/owner';
 import { db } from '$lib/server/db';
 import { photos } from '$lib/server/db/schema';
-import { derivativePath, originalPath, exists } from '$lib/server/storage';
+import { derivativePath, exists } from '$lib/server/storage';
+import { hasOriginal, openOriginal, withOriginal } from '$lib/server/originals';
 import { collectionAccess } from '$lib/server/access';
 import { rateLimit, LIMITS } from '$lib/server/rate-limit';
 import { slugify } from '$lib/server/slug';
@@ -85,17 +87,21 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	// The artist gets their own work back without the watermark.
 	const mark = mayEdit ? null : markFor(collection);
 	const change = collection.stripExifOnDownload || !!mark;
-	const entries: { path: string; name: string; date: Date; reencode: boolean }[] = [];
+	type Entry = {
+		film: string | null;
+		original: string;
+		name: string;
+		date: Date;
+		reencode: boolean;
+	};
+	const entries: Entry[] = [];
 
 	let index = 0;
 	for (const photo of rows) {
 		// A video that has to be without its metadata, or with a watermark, already
 		// exists: it is the one visitors watch.
-		const film = photo.kind === 'video' && change && !mayEdit && photo.videoKey;
-		const path = film ? derivativePath(film) : originalPath(photo.storageKey);
+		const film = photo.kind === 'video' && change && !mayEdit ? photo.videoKey : null;
 		const reencode = change && photo.kind === 'photo';
-		// A row whose file has gone missing shouldn't abort the whole archive.
-		if (!(await exists(path))) continue;
 
 		index++;
 		const original = photo.originalName.replace(/[/\\]/g, '_').replace(/^\.+/, '');
@@ -108,7 +114,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 		while (seen.has(name)) name = `${base}/${String(index).padStart(pad, '0')}-${seen.size}${ext}`;
 		seen.add(name);
 
-		entries.push({ path, name, date: photo.createdAt, reencode });
+		entries.push({ film, original: photo.storageKey, name, date: photo.createdAt, reencode });
 	}
 
 	/**
@@ -118,25 +124,38 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	 * photograph. It did not: the ZIP carried untouched originals, GPS included,
 	 * for a collection whose artist had ticked the box to prevent exactly that.
 	 *
-	 * That, and a watermark, means holding a re-encoded photograph in memory, so those are made
-	 * one at a time, each waiting for the last to be written out. They go in as
+	 * That, and a watermark, means holding a re-encoded photograph in memory, so
+	 * those are made one at a time, each waiting for the last to be written out. They go in as
 	 * streams because the archive does not hold a *buffer* back for a slow reader:
 	 * given buffers it would re-encode the whole collection into memory at once,
 	 * however slowly the visitor was downloading it.
 	 */
+	let body: Readable | undefined;
 	async function fill() {
-		for (const { path, name, date, reencode } of entries) {
-			if (!reencode) {
-				archive.file(path, { name, date });
-				continue;
+		for (const { film, original, name, date, reencode } of entries) {
+			// A row whose file has gone missing shouldn't abort the whole archive. Looked
+			// for one at a time, because in a bucket each is a request of its own.
+			if (!(await (film ? exists(derivativePath(film)) : hasOriginal(original)))) continue;
+
+			if (film) {
+				body = createReadStream(derivativePath(film));
+			} else if (reencode) {
+				const cleaned = await withOriginal(original, async (path) =>
+					forDownload(await readFile(path), mark)
+				);
+				body = Readable.from(chunks(cleaned));
+			} else {
+				const file = await openOriginal(original);
+				if (!file) throw new Error(`${original} is not there any more`);
+				body = file.body;
 			}
+			// The visitor may have cancelled in the meantime.
+			if (archive.destroyed) return void body.destroy();
 
-			const cleaned = await forDownload(await readFile(path), mark);
-			// The visitor may have cancelled while that was encoding.
-			if (archive.destroyed) return;
-
+			// An error in one is an error in the whole, and somebody has to hear it.
+			body.once('error', (err) => archive.destroy(err));
 			const written = once(archive, 'entry');
-			archive.append(Readable.from(chunks(cleaned)), { name, date });
+			archive.append(body, { name, date });
 			await written;
 		}
 		await archive.finalize();
@@ -152,6 +171,8 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 		console.error(`[vitrine] ZIP of ${collection.slug} failed: ${err.message}`);
 	});
 	fill().catch((err: Error) => archive.destroy(err));
+	// Whoever stops half way leaves a file open, or a bucket sending.
+	archive.once('close', () => body?.destroy());
 
 	/**
 	 * No Content-Length: the exact size is computable for a stored archive, but

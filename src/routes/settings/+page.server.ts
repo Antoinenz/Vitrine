@@ -22,6 +22,7 @@ import {
 } from '$lib/server/marks';
 import { listForOwner } from '$lib/server/collections';
 import { markingLeft, schedule } from '$lib/server/images/worker';
+import { moveOriginals, stopMoving, whereOriginalsAre } from '$lib/server/moving';
 import { loadProfile, saveFooter, ProfileInputError, LICENCES } from '$lib/server/actions/profile';
 
 /**
@@ -79,6 +80,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			: null,
 		watermarked: listForOwner(user.id, asc(collections.title)).filter((c) => c.watermark).length,
 		marking: markingLeft({ ownerId: user.id }),
+		originals: await whereOriginalsAre(),
 		licences: LICENCES,
 		pages: LEGAL_SLUGS.map((slug) => {
 			const row = stored.find((p) => p.slug === slug);
@@ -140,6 +142,13 @@ export const actions: Actions = {
 		removeWatermark(requireAdmin(locals, url.pathname));
 		schedule();
 		return { scope: 'watermark', saved: true };
+	},
+
+	moveOriginals: async ({ locals, request, url }) => {
+		requireAdmin(locals, url.pathname);
+		const to = (await request.formData()).get('to');
+		if (to === 'away' || to === 'back') moveOriginals(to);
+		else stopMoving();
 	},
 
 	footer: async ({ locals, request, url }) => {

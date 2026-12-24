@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import Originals from '$lib/components/Originals.svelte';
 	import People from '$lib/components/People.svelte';
 	import Updates from '$lib/components/Updates.svelte';
 	import WatermarkForm from '$lib/components/WatermarkForm.svelte';
@@ -14,7 +15,7 @@
 	/** Starts again after a save, with blank rows dropped and URLs normalised. */
 	const footerLinks = linkRows(() => data.profile.footerLinks);
 
-	refreshWhile(() => data.marking > 0);
+	refreshWhile(() => data.marking > 0 || !!data.originals?.moving);
 
 	/** Which legal page is expanded. Only one at a time; they are long. */
 	let openPage = $state<string | null>(null);
@@ -213,6 +214,13 @@
 				invites={data.people.invites}
 				link={form && 'link' in form ? form.link : undefined}
 			/>
+		</section>
+	{/if}
+
+	{#if data.originals}
+		<section id="storage">
+			<h2>Storage</h2>
+			<Originals {...data.originals} />
 		</section>
 	{/if}
 

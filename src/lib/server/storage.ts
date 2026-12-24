@@ -5,10 +5,14 @@ import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
+import { bucket } from './bucket';
 import { ORIGINALS_DIR, DERIVATIVES_DIR, DATA_DIR } from './config';
 
 /**
- * Content-addressed file storage on the local filesystem.
+ * Content-addressed file storage, on the local filesystem.
+ *
+ * An original may have moved on to a bucket since. `originals.ts` is how to read one
+ * wherever it is, and `moving.ts` is what moves them.
  *
  * Originals are keyed by the SHA-256 of their contents, sharded two levels deep
  * (`ab/cd/abcd….jpg`) so no directory ends up with tens of thousands of entries
@@ -20,7 +24,7 @@ import { ORIGINALS_DIR, DERIVATIVES_DIR, DATA_DIR } from './config';
  */
 
 /** Where in-progress uploads land before they're hashed and moved into place. */
-const TMP_DIR = join(DATA_DIR, 'tmp');
+export const TMP_DIR = join(DATA_DIR, 'tmp');
 
 export interface StoredFile {
 	/** Path relative to the originals root, e.g. `ab/cd/abcd….jpg`. */
@@ -266,7 +270,7 @@ export async function storeParts(id: string, originalName: string): Promise<Stor
 	return fileAway(partPath(id), digest(), originalName);
 }
 
-/** Absolute path of a stored original. */
+/** Where an original is when it is on this server's disk. See `originals.ts`. */
 export function originalPath(storageKey: string): string {
 	return safeJoin(ORIGINALS_DIR, storageKey);
 }
@@ -338,6 +342,11 @@ export async function deleteDerivatives(photoId: string): Promise<void> {
  */
 export async function deleteOriginal(storageKey: string): Promise<void> {
 	await rm(safeJoin(ORIGINALS_DIR, storageKey), { force: true });
+	// The photograph is gone either way. A bucket that is away for a moment leaves
+	// a file nobody will ask for, which is no reason to fail.
+	await bucket?.delete(storageKey).catch((err: Error) => {
+		console.error(`[vitrine] Left ${storageKey} behind: ${err.message}`);
+	});
 }
 
 /** The film made from a video, next to its renditions and deleted with them. */

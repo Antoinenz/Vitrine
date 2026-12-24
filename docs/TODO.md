@@ -119,12 +119,15 @@ were wrong.
 
 ## Storage and installation
 
-- [ ] Make storage an interface rather than a filesystem path, as the
-      prerequisite for S3/R2
+- [x] ~~Originals could only be on the server's own disk.~~ They can be in a
+      bucket, moved there and back from the site settings. Renditions and the
+      database stay on the disk
+- [ ] An original that could not be sent to the bucket is tried again every five
+      minutes, but after a restart it waits for the button in the settings
 - [ ] A cloud-hosted install path for photographers with nowhere to run Docker
 - [ ] Keep "your work is yours and you can take it with you" true through that
-      change — today `DATA_DIR` is the whole backup surface, which is a virtue
-      worth not losing
+      change — without a bucket `DATA_DIR` is the whole backup surface, which is a
+      virtue worth not losing
 
 ## Protecting work
 

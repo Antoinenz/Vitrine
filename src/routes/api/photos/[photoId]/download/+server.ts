@@ -6,13 +6,20 @@ import { and, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { photos, collections } from '$lib/server/db/schema';
-import { derivativePath, originalPath } from '$lib/server/storage';
+import { derivativePath } from '$lib/server/storage';
+import { hasOriginal, openOriginal, withOriginal } from '$lib/server/originals';
 import { collectionAccess } from '$lib/server/access';
 import { forDownload } from '$lib/server/images/process';
 import { notTrashed } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
 import { markFor } from '$lib/server/marks';
 import { attachment, withExtension } from '$lib/server/http';
+
+async function openFilm(key: string) {
+	const path = derivativePath(key);
+	const info = await stat(path).catch(() => null);
+	return info && { size: info.size, body: createReadStream(path) };
+}
 
 /**
  * Downloads a single photograph's original file.
@@ -53,14 +60,6 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	 */
 	const film = photo.kind === 'video' && change && !mayEdit;
 	if (film && !photo.videoKey) error(404);
-	const path = film ? derivativePath(photo.videoKey!) : originalPath(photo.storageKey);
-
-	let info;
-	try {
-		info = await stat(path);
-	} catch {
-		error(404);
-	}
 
 	// The stored filename is a content hash, which would be a baffling thing to
 	// find in a downloads folder, so the original upload name is restored.
@@ -77,7 +76,10 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	 * back without one.
 	 */
 	if (change && photo.kind === 'photo') {
-		const cleaned = await forDownload(await readFile(path), mark);
+		if (!(await hasOriginal(photo.storageKey))) error(404);
+		const cleaned = await withOriginal(photo.storageKey, async (path) =>
+			forDownload(await readFile(path), mark)
+		);
 		return new Response(new Uint8Array(cleaned), {
 			headers: {
 				'content-type': 'image/jpeg',
@@ -89,11 +91,14 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 		});
 	}
 
+	const file = film ? await openFilm(photo.videoKey!) : await openOriginal(photo.storageKey);
+	if (!file) error(404);
+
 	// Streamed, so a 60MB original never sits in memory.
-	return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
+	return new Response(Readable.toWeb(file.body) as ReadableStream, {
 		headers: {
 			'content-type': film ? 'video/mp4' : photo.contentType,
-			'content-length': String(info.size),
+			'content-length': String(file.size),
 			'content-disposition': attachment(name),
 			'cache-control': 'private, max-age=0'
 		}
