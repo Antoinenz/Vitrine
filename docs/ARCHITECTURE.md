@@ -35,6 +35,12 @@ The film is made by ffmpeg, which is a separate program and not a dependency. Bu
 
 It is served by a route of its own because of ranges. A player asks for the file a piece at a time, and Safari will not play one that cannot be had that way.
 
+## Everyone works on the owner's gallery
+
+There is one owner, which the database enforces, and everything belongs to them. Other accounts have a role and own nothing. So the guards that check what somebody may do hand back the _owner_, not whoever asked, and every query is scoped the same way it was when there was only one account.
+
+An editor can do nothing that cannot be undone. That is the whole rule for what goes to which role, and it is why the trash matters more with two people than it did with one.
+
 ## Ordering uses fractional keys
 
 Dragging a photograph to a new position rewrites one row rather than renumbering the collection. Keys are strings ordered lexically, and a new key is generated _between_ its neighbours.

@@ -89,10 +89,12 @@
 						Reconsidered if it ever bites — but a second dialog inside a page
 						called Trash mostly teaches people to click through dialogs.
 					-->
-					<form method="POST" action="?/purge" use:enhance>
-						<input type="hidden" name="id" value={collection.id} />
-						<button type="submit" class="danger">Delete for good</button>
-					</form>
+					{#if data.mayManage}
+						<form method="POST" action="?/purge" use:enhance>
+							<input type="hidden" name="id" value={collection.id} />
+							<button type="submit" class="danger">Delete for good</button>
+						</form>
+					{/if}
 				</div>
 			</li>
 		{/each}
@@ -129,17 +131,19 @@
 						</button>
 					</form>
 
-					<form method="POST" action="?/purgePhoto" use:enhance>
-						<input type="hidden" name="id" value={photo.id} />
-						<button type="submit" class="danger">Delete for good</button>
-					</form>
+					{#if data.mayManage}
+						<form method="POST" action="?/purgePhoto" use:enhance>
+							<input type="hidden" name="id" value={photo.id} />
+							<button type="submit" class="danger">Delete for good</button>
+						</form>
+					{/if}
 				</div>
 			</li>
 		{/each}
 	</ul>
 {/if}
 
-{#if data.collections.length > 0 || data.photographs.length > 0}
+{#if data.mayManage && (data.collections.length > 0 || data.photographs.length > 0)}
 	<form class="empty-all" method="POST" action="?/empty" use:enhance>
 		<button type="submit" class="danger-solid">Empty the trash</button>
 	</form>

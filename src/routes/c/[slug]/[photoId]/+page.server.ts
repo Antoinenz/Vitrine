@@ -1,8 +1,9 @@
 import { error, redirect } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
+import { galleryOwner } from '$lib/server/owner';
 import { db } from '$lib/server/db';
-import { profiles, users } from '$lib/server/db/schema';
+import { profiles } from '$lib/server/db/schema';
 import { collectionAccess } from '$lib/server/access';
 import { loadCollectionPhotos } from '$lib/server/photos';
 import { findBySlug } from '$lib/server/collections';
@@ -17,7 +18,7 @@ import { findBySlug } from '$lib/server/collections';
  * resolve to this same URL.
  */
 export const load: PageServerLoad = async ({ params, locals, cookies, url }) => {
-	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
+	const owner = galleryOwner();
 	if (!owner) error(404);
 
 	const collection = findBySlug(owner.id, params.slug);

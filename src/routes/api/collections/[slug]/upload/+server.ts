@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { photos } from '$lib/server/db/schema';
-import { requireOwnerApi, requireOwnedCollectionBySlug } from '$lib/server/guards';
+import { requireApi, requireOwnedCollectionBySlug } from '$lib/server/guards';
 import {
 	DiskFullError,
 	partSize,
@@ -48,7 +48,7 @@ const existing = (id: string, runner: Pick<typeof db, 'select'> = db) =>
 		?.collectionId;
 
 export const POST: RequestHandler = async (event) => {
-	const user = requireOwnerApi(event.locals);
+	const user = requireApi(event.locals, 'editor');
 	const collection = requireOwnedCollectionBySlug(user.id, event.params.slug);
 
 	const filename = event.url.searchParams.get('name')?.trim();
@@ -72,7 +72,7 @@ export const POST: RequestHandler = async (event) => {
 		if (parts !== null) {
 			// Everything has arrived already, unless this is the second time of asking
 			// and it has been stored as well.
-			const part = `${user.id}-${id}`;
+			const part = `${event.locals.user!.id}-${id}`;
 			if (existing(id)) {
 				if (existing(id) !== collection.id) error(409, TAKEN);
 				return json({ id, bytes: declared, deduplicated: true });

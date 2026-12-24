@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import People from '$lib/components/People.svelte';
 	import Updates from '$lib/components/Updates.svelte';
 	import WatermarkForm from '$lib/components/WatermarkForm.svelte';
 	import { refreshWhile } from '$lib/upload/refresh.svelte';
@@ -200,6 +201,20 @@
 			</div>
 		{/each}
 	</section>
+
+	{#if data.people}
+		<section id="people">
+			<h2>People</h2>
+			{#if form?.scope === 'people' && form.message}
+				<p class="error" role="alert">{form.message}</p>
+			{/if}
+			<People
+				accounts={data.people.accounts}
+				invites={data.people.invites}
+				link={form && 'link' in form ? form.link : undefined}
+			/>
+		</section>
+	{/if}
 
 	<section id="updates">
 		<h2>Updates</h2>

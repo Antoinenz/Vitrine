@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { photos } from '$lib/server/db/schema';
-import { requireOwnerApi } from '$lib/server/guards';
+import { requireApi } from '$lib/server/guards';
 import {
 	appendPart,
 	deletePart,
@@ -27,9 +27,9 @@ import { bodyOf, kindOf, limitOf, refusedBySize, UPLOAD_ID } from '$lib/server/u
  * can add to somebody else's file by naming it.
  */
 function partOf(event: { locals: App.Locals; params: { id: string } }) {
-	const user = requireOwnerApi(event.locals);
+	requireApi(event.locals, 'editor');
 	if (!UPLOAD_ID.test(event.params.id)) error(400, 'Malformed upload id');
-	return `${user.id}-${event.params.id}`;
+	return `${event.locals.user!.id}-${event.params.id}`;
 }
 
 /** Asked before the first piece too, so a file that is not wanted is never sent. */

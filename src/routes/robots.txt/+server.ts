@@ -14,6 +14,7 @@ export const GET: RequestHandler = ({ url }) => {
 		// The artist's own doors. Nothing secret — they're guarded server-side —
 		// but there is no reason for them to turn up in a search result.
 		'Disallow: /login',
+		'Disallow: /join',
 		'Disallow: /password',
 		'Disallow: /settings',
 		'',

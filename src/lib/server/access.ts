@@ -78,7 +78,7 @@ function hasUnlocked(cookies: Cookies, collection: Collection): boolean {
 /**
  * Resolves what a given visitor may do with a collection.
  *
- * Note the ordering: ownership wins outright, then privacy, then the password.
+ * Note the ordering: an account wins outright, then privacy, then the password.
  * A password on a *private* collection doesn't make it reachable — visibility
  * is the outer gate and the password is an additional lock, never a bypass.
  */
@@ -87,8 +87,8 @@ export function collectionAccess(
 	locals: App.Locals,
 	cookies: Cookies
 ): AccessResult {
-	// The owner always sees their own work, including drafts.
-	if (locals.user?.id === collection.ownerId) return 'granted';
+	// Everyone with an account works on this gallery, drafts included.
+	if (locals.user) return 'granted';
 
 	if (collection.visibility === 'private') return 'denied';
 

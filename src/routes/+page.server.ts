@@ -1,12 +1,13 @@
 import { fail } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
+import { galleryOwner } from '$lib/server/owner';
 import { db } from '$lib/server/db';
-import { profiles, users } from '$lib/server/db/schema';
+import { profiles } from '$lib/server/db/schema';
 import { toPhotoViews } from '$lib/server/photos';
 import { findPortrait } from '$lib/server/portrait';
 import { isListed } from '$lib/server/access';
-import { requireOwner } from '$lib/server/guards';
+import { requireAdmin, requireEditor } from '$lib/server/guards';
 import { collectionOrder } from '$lib/server/collection-order';
 import {
 	createCollection,
@@ -23,6 +24,7 @@ import {
 	saveProfile,
 	ProfileInputError
 } from '$lib/server/actions/profile';
+import { atLeast } from '$lib/roles';
 import { listForOwner } from '$lib/server/collections';
 import { listForCollections } from '$lib/server/photo-store';
 
@@ -33,9 +35,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 	// Single-artist install: the first account is the owner whose page this is.
 	// `owner_id` already exists throughout, so serving several artists later is a
 	// routing change rather than a migration.
-	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
+	const owner = galleryOwner();
 	if (!owner)
-		return { profile: null, collections: [], isOwner: false, owner: null, portrait: null };
+		return { profile: null, collections: [], mayEdit: false, owner: null, portrait: null };
 
 	const profile = db.select().from(profiles).where(eq(profiles.userId, owner.id)).get();
 
@@ -59,13 +61,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 	 * The owner sees their private and unlisted work too, so the page doubles as
 	 * a preview of their own site.
 	 */
-	const isOwner = locals.user?.id === owner.id;
-	const visible = all.filter((c) => isListed(c) || isOwner);
+	const mayEdit = !!locals.user;
+	const mayManage = !!locals.user && atLeast(locals.user.role, 'admin');
+	const visible = all.filter((c) => isListed(c) || mayEdit);
 	if (visible.length === 0) {
 		return {
 			profile: profile ?? null,
 			collections: [],
-			isOwner,
+			mayEdit,
 			/**
 			 * Carried here too, and this is the case that matters most: an install
 			 * with nothing in it is exactly when the artist needs the create button,
@@ -73,7 +76,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			 * way forward.
 			 */
 			portrait,
-			owner: isOwner ? editing() : null
+			owner: mayManage ? editing() : null
 		};
 	}
 
@@ -118,10 +121,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 				 * still being processed looks simply broken to the person who just
 				 * uploaded them.
 				 */
-				pendingCount: isOwner
+				pendingCount: mayEdit
 					? owned.filter((p) => p.status === 'pending' || p.status === 'processing').length
 					: 0,
-				failedCount: isOwner ? owned.filter((p) => p.status === 'failed').length : 0,
+				failedCount: mayEdit ? owned.filter((p) => p.status === 'failed').length : 0,
 				stack: toPhotoViews(ordered.slice(0, STACK_DEPTH), collection)
 			};
 		})
@@ -130,12 +133,12 @@ export const load: PageServerLoad = async ({ locals }) => {
 		 * The owner still sees it, otherwise a collection they just created would
 		 * vanish the moment it was made and there would be no way back to it.
 		 */
-		.filter((c) => isOwner || c.stack.length > 0);
+		.filter((c) => mayEdit || c.stack.length > 0);
 
 	return {
 		profile: profile ?? null,
 		collections: stacks,
-		isOwner,
+		mayEdit,
 		portrait,
 		/**
 		 * Everything the inline editors need, and nothing a visitor would receive.
@@ -143,7 +146,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		 * anonymous payload doesn't grow and the portrait candidate list — which
 		 * names photographs — never reaches anyone else.
 		 */
-		owner: isOwner ? editing() : null
+		owner: mayManage ? editing() : null
 	};
 };
 
@@ -152,12 +155,12 @@ export const load: PageServerLoad = async ({ locals }) => {
  *
  * Named actions here rather than JSON endpoints, because `fail()` /
  * `form?.message` / `use:enhance` is the pattern the whole app already uses and
- * it keeps working with JavaScript off. Each action calls `requireOwner` itself:
+ * it keeps working with JavaScript off. Each action calls a guard itself:
  * actions run *before* loads, so nothing the load checked can be relied on.
  */
 export const actions: Actions = {
 	createCollection: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireEditor(locals, url.pathname);
 		const data = await request.formData();
 
 		try {
@@ -182,7 +185,7 @@ export const actions: Actions = {
 	},
 
 	trashCollection: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireEditor(locals, url.pathname);
 		const id = String((await request.formData()).get('id') ?? '');
 
 		const trashed = trash(user.id, id);
@@ -193,7 +196,7 @@ export const actions: Actions = {
 	},
 
 	setVisibility: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireEditor(locals, url.pathname);
 		const data = await request.formData();
 
 		try {
@@ -212,7 +215,7 @@ export const actions: Actions = {
 	},
 
 	reorderCollection: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireEditor(locals, url.pathname);
 		const data = await request.formData();
 		const orNull = (v: FormDataEntryValue | null) => {
 			const s = String(v ?? '');
@@ -241,7 +244,7 @@ export const actions: Actions = {
 	},
 
 	renameCollection: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireEditor(locals, url.pathname);
 		const data = await request.formData();
 
 		try {
@@ -260,7 +263,7 @@ export const actions: Actions = {
 	},
 
 	profile: async ({ locals, request, url }) => {
-		const user = requireOwner(locals, url.pathname);
+		const user = requireAdmin(locals, url.pathname);
 		const data = await request.formData();
 
 		try {

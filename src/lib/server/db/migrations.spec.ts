@@ -269,4 +269,26 @@ describe('migrations', () => {
 				.run()
 		).not.toThrow();
 	});
+
+	it('makes the first account the owner, and lets there be no other', () => {
+		const path = join(dir, 'owner.db');
+		const before = subsetOfMigrations(dir, 'before-people', (f) => f < '0010');
+		const sqlite = openDatabase(path);
+		runMigrations(sqlite, before);
+		sqlite.exec(`insert into users (id, email, password_hash, created_at)
+			values ('later', 'b@c.d', 'x', 2), ('first', 'a@b.c', 'x', 1)`);
+		sqlite.close();
+
+		const { db } = createDb(path);
+		const roles = db.select({ id: users.id, role: users.role }).from(users).all();
+		expect(new Map(roles.map((r) => [r.id, r.role]))).toEqual(
+			new Map([
+				['first', 'owner'],
+				['later', 'editor']
+			])
+		);
+		expect(() =>
+			db.update(users).set({ role: 'owner' }).where(eq(users.id, 'later')).run()
+		).toThrow();
+	});
 });

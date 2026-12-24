@@ -97,6 +97,7 @@ async function seedOwner(): Promise<void> {
 				id,
 				email,
 				passwordHash,
+				role: 'owner',
 				// Forces a change at first login, so a credential that was passed
 				// through an env file or compose config can't stay valid.
 				mustChangePassword: true

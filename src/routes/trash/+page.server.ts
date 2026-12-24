@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { requireOwner } from '$lib/server/guards';
+import { requireAdmin, requireEditor } from '$lib/server/guards';
 import { listTrashed } from '$lib/server/collections';
 import {
 	restore,
@@ -21,7 +21,7 @@ import { countsForCollections } from '$lib/server/photo-store';
  * screen that is genuinely about collections you cannot see anywhere.
  */
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const user = requireOwner(locals, url.pathname);
+	const user = requireEditor(locals, url.pathname);
 	const trashed = listTrashed(user.id);
 
 	/**
@@ -66,7 +66,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 export const actions: Actions = {
 	restore: async ({ locals, request }) => {
-		const user = requireOwner(locals);
+		const user = requireEditor(locals);
 		const id = String((await request.formData()).get('id') ?? '');
 
 		const result = restore(user.id, id);
@@ -85,7 +85,7 @@ export const actions: Actions = {
 	},
 
 	purge: async ({ locals, request }) => {
-		const user = requireOwner(locals);
+		const user = requireAdmin(locals);
 		const id = String((await request.formData()).get('id') ?? '');
 
 		const done = await purge(user.id, id);
@@ -95,7 +95,7 @@ export const actions: Actions = {
 	},
 
 	restorePhoto: async ({ locals, request }) => {
-		const user = requireOwner(locals);
+		const user = requireEditor(locals);
 		const id = String((await request.formData()).get('id') ?? '');
 
 		if (!restorePhoto(user.id, id)) {
@@ -105,7 +105,7 @@ export const actions: Actions = {
 	},
 
 	purgePhoto: async ({ locals, request }) => {
-		const user = requireOwner(locals);
+		const user = requireAdmin(locals);
 		const id = String((await request.formData()).get('id') ?? '');
 
 		if (!(await purgePhoto(user.id, id))) {
@@ -115,7 +115,7 @@ export const actions: Actions = {
 	},
 
 	empty: async ({ locals }) => {
-		const user = requireOwner(locals);
+		const user = requireAdmin(locals);
 
 		// Read the list first: purging mutates what `listTrashed` would return.
 		for (const collection of listTrashed(user.id)) {

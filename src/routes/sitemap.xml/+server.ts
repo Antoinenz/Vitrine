@@ -1,7 +1,5 @@
-import { asc } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
-import { db } from '$lib/server/db';
-import { users } from '$lib/server/db/schema';
+import { galleryOwner } from '$lib/server/owner';
 import { listPublicForSitemap } from '$lib/server/collections';
 
 /** Escapes the five characters that are not legal as XML text. */
@@ -21,12 +19,7 @@ function xml(value: string): string {
  * sitemap would undo the only thing that makes them unlisted.
  */
 export const GET: RequestHandler = ({ url }) => {
-	const owner = db
-		.select({ id: users.id })
-		.from(users)
-		.orderBy(asc(users.createdAt))
-		.limit(1)
-		.get();
+	const owner = galleryOwner();
 
 	const published = owner ? listPublicForSitemap(owner.id) : [];
 

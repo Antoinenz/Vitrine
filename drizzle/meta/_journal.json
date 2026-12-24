@@ -64,6 +64,13 @@
       "when": 1798123636414,
       "tag": "0009_video",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798125122986,
+      "tag": "0010_people",
+      "breakpoints": true
     }
   ]
 }

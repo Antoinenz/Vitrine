@@ -34,15 +34,16 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	if (!row) error(404);
 
 	const { photo, collection } = row;
-	const isOwner = locals.user?.id === collection.ownerId;
+	// Whoever works on the gallery gets the files as they were uploaded.
+	const mayEdit = !!locals.user;
 
 	if (collectionAccess(collection, locals, cookies) !== 'granted') error(404);
 	// The owner can always retrieve their own originals; everyone else needs the
 	// setting enabled. 404 rather than 403 keeps the response uniform with a
 	// collection that isn't visible at all.
-	if (!collection.downloadsEnabled && !isOwner) error(404);
+	if (!collection.downloadsEnabled && !mayEdit) error(404);
 
-	const mark = isOwner ? null : markFor(collection);
+	const mark = mayEdit ? null : markFor(collection);
 	const change = collection.stripExifOnDownload || !!mark;
 
 	/**
@@ -50,7 +51,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	 * already has the watermark in it and the metadata left out, so when either is
 	 * asked for, that is what they get. The artist's own is what they uploaded.
 	 */
-	const film = photo.kind === 'video' && change && !isOwner;
+	const film = photo.kind === 'video' && change && !mayEdit;
 	if (film && !photo.videoKey) error(404);
 	const path = film ? derivativePath(photo.videoKey!) : originalPath(photo.storageKey);
 

@@ -44,11 +44,11 @@ function makeCollection(over: Partial<Collection> = {}): Collection {
 }
 
 const owner = { id: 'owner-1' } as User;
-const stranger = { id: 'someone-else' } as User;
+const editor = { id: 'someone-else', role: 'editor' } as User;
 
 const anon: App.Locals = { user: null, session: null };
 const asOwner: App.Locals = { user: owner, session: null };
-const asStranger: App.Locals = { user: stranger, session: null };
+const asEditor: App.Locals = { user: editor, session: null };
 
 describe('collectionAccess', () => {
 	it('grants the owner access to their own private work', () => {
@@ -62,9 +62,9 @@ describe('collectionAccess', () => {
 	});
 
 	/** Being signed in as someone else must not confer any access. */
-	it('denies a different signed-in user a private collection', () => {
+	it('shows everything to whoever works on the gallery', () => {
 		const c = makeCollection({ visibility: 'private' });
-		expect(collectionAccess(c, asStranger, fakeCookies())).toBe('denied');
+		expect(collectionAccess(c, asEditor, fakeCookies())).toBe('granted');
 	});
 
 	it('grants anyone a public collection', () => {

@@ -7,8 +7,9 @@ import { Readable } from 'node:stream';
 import { ZipArchive } from 'archiver';
 import { and, asc, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
+import { galleryOwner } from '$lib/server/owner';
 import { db } from '$lib/server/db';
-import { photos, users } from '$lib/server/db/schema';
+import { photos } from '$lib/server/db/schema';
 import { derivativePath, originalPath, exists } from '$lib/server/storage';
 import { collectionAccess } from '$lib/server/access';
 import { rateLimit, LIMITS } from '$lib/server/rate-limit';
@@ -36,18 +37,19 @@ function* chunks(buffer: Buffer, size = 64 * 1024) {
  * collection holds ten photographs or a thousand.
  */
 export const GET: RequestHandler = async ({ params, locals, cookies, getClientAddress }) => {
-	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
+	const owner = galleryOwner();
 	if (!owner) error(404);
 
 	const collection = findBySlug(owner.id, params.slug);
 
 	if (!collection) error(404);
 
-	const isOwner = locals.user?.id === collection.ownerId;
+	// Whoever works on the gallery gets the files as they were uploaded.
+	const mayEdit = !!locals.user;
 	if (collectionAccess(collection, locals, cookies) !== 'granted') error(404);
 	// Re-checked server-side: this endpoint is reachable directly, so hiding the
 	// button on the page would not be access control.
-	if (!collection.zipEnabled && !isOwner) error(404);
+	if (!collection.zipEnabled && !mayEdit) error(404);
 
 	/**
 	 * Building an archive reads every original from disk, so it is markedly more
@@ -81,7 +83,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	const pad = String(rows.length).length;
 	const seen = new Set<string>();
 	// The artist gets their own work back without the watermark.
-	const mark = isOwner ? null : markFor(collection);
+	const mark = mayEdit ? null : markFor(collection);
 	const change = collection.stripExifOnDownload || !!mark;
 	const entries: { path: string; name: string; date: Date; reencode: boolean }[] = [];
 
@@ -89,7 +91,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	for (const photo of rows) {
 		// A video that has to be without its metadata, or with a watermark, already
 		// exists: it is the one visitors watch.
-		const film = photo.kind === 'video' && change && !isOwner && photo.videoKey;
+		const film = photo.kind === 'video' && change && !mayEdit && photo.videoKey;
 		const path = film ? derivativePath(film) : originalPath(photo.storageKey);
 		const reencode = change && photo.kind === 'photo';
 		// A row whose file has gone missing shouldn't abort the whole archive.

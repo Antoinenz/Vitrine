@@ -84,6 +84,23 @@ A 4K HDR video takes about 600 MB of memory while it is being made, on top of th
 
 Downloads give the original, unless the collection removes metadata or has a watermark. Then they give the 1080p film.
 
+## People
+
+Site settings → People, which only the owner sees, makes an invitation: a link that lets one person choose their own email and password. It works once, for seven days. Vitrine sends no email, so pass it on however you like.
+
+|                                                             | Editor | Admin | Owner |
+| ----------------------------------------------------------- | ------ | ----- | ----- |
+| Collections and photographs: add, arrange, change, download | ✓      | ✓     | ✓     |
+| Move to the trash, and restore from it                      | ✓      | ✓     | ✓     |
+| Delete for good                                             |        | ✓     | ✓     |
+| Profile, watermark, footer, legal pages, motion             |        | ✓     | ✓     |
+| Update Vitrine                                              |        | ✓     | ✓     |
+| Invite people, change what they may do, remove them         |        |       | ✓     |
+
+Everyone with an account sees private collections, and downloads originals without a watermark. Everything belongs to the owner, whoever added it, so removing somebody removes nothing from the gallery.
+
+Somebody who forgets their password can be removed and invited again.
+
 ## Sessions
 
 | Variable           | Default | Notes                           |
