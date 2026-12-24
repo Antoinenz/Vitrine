@@ -40,14 +40,17 @@ Once your account exists, `ADMIN_EMAIL` and `ADMIN_PASSWORD` do nothing. Leaving
 | Variable          | Default | Notes                                                           |
 | ----------------- | ------- | --------------------------------------------------------------- |
 | `MAX_UPLOAD_MB`   | `100`   | Largest single file accepted. Raise it for large scans or raws. |
+| `MAX_VIDEO_MB`    | `2048`  | The same for a video.                                           |
 | `BODY_SIZE_LIMIT` | `512M`  | The HTTP body ceiling. See below.                               |
 
 **`BODY_SIZE_LIMIT` is a trap worth knowing about.** The underlying server defaults it to 512kb, which rejects every realistic photo upload with an opaque `413` and no explanation. The Docker image already sets it to `512M`, so you only need to think about it if you run outside Docker.
 
+Files over 32 MB are sent in pieces of that size, so a proxy that allows one piece allows any file. Everything below that is one request.
+
 A reverse proxy in front needs its own limit raised to match:
 
 ```nginx
-client_max_body_size 512m;
+client_max_body_size 64m;
 ```
 
 Caddy has no request body limit by default and needs nothing.
@@ -64,6 +67,22 @@ Every upload is resized to a fixed ladder of widths — 320, 640, 1280, 2048 and
 Each worker holds a decoded bitmap plus its encode buffers, so `WORKER_CONCURRENCY` multiplies memory use during a bulk upload. On a machine with 1–2 GB of RAM, leave it at `2` or drop it to `1`.
 
 HEIC photographs are decoded one at a time whatever this is set to. A 48-megapixel one takes about 600 MB while it is being opened, and gives it back straight afterwards.
+
+## Video
+
+| Variable      | Default  | Notes                                                                           |
+| ------------- | -------- | ------------------------------------------------------------------------------- |
+| `FFMPEG_PATH` | `ffmpeg` | Where ffmpeg is, if it is not on the `PATH`. `ffprobe` is looked for beside it. |
+
+Videos need [ffmpeg](https://ffmpeg.org). The Docker image has it. Elsewhere, install it with the system's package manager (`apt install ffmpeg`) and restart Vitrine. Without it everything else works, and an uploaded video is refused with a message that says why.
+
+MP4, MOV, WebM and MKV are accepted. Visitors are sent an MP4 of at most 1080p, with the place and everything else the camera wrote into it left out. HDR is brought down to ordinary brightness, so that it does not look grey on screens without it. A file that is already right is copied instead of being made again, so it loses nothing.
+
+Videos are made one at a time, at a low priority, and photographs go past them in the queue. Expect somewhere between half and five times the length of the video, depending on the machine. The original is kept as well, so a video takes its own size on disk plus up to 60 MB for each minute.
+
+A 4K HDR video takes about 600 MB of memory while it is being made, on top of the gallery's own. If systemd limits the service's memory, allow for that and add `OOMPolicy=continue` to the unit. Otherwise running out stops the gallery, and not only the video. A video that stops the server twice is given up on, and says so.
+
+Downloads give the original, unless the collection removes metadata or has a watermark. Then they give the 1080p film.
 
 ## Sessions
 

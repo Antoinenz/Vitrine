@@ -102,9 +102,12 @@ were wrong.
       upload.~~ Waiting files are kept in the browser and carried on with. A file
       `sharp` cannot decode is counted on the collection's page and explained
       there
-- [ ] A single file starts again from its first byte. Sending it in pieces would
-      matter for very large scans on a poor connection, and would also get past a
-      proxy's limit on one request, which is 100 MB on Cloudflare's free plan
+- [x] ~~A single file started again from its first byte.~~ Anything over 32 MB is
+      sent in pieces and carries on from the last one, which also gets it past a
+      proxy's limit on one request, 100 MB on Cloudflare's free plan
+- [ ] A video over 500 MB is not kept in the browser, so a reload in the middle of
+      it means choosing it again. What had arrived is then of no use either: the
+      browser would have to recognise the file as the same one
 - [ ] Renaming a collection's address while photographs are on their way to it
       makes the rest fail with "Collection not found". They address it by slug
 - [x] ~~HEIC was refused.~~ Decoded with libheif, compiled to WebAssembly, one
@@ -125,7 +128,6 @@ were wrong.
 
 ## Protecting work
 
-- [ ] Video, in the same collections as photographs
 - [x] ~~Nothing marked a photograph as anyone's.~~ A watermark is made in the site
       settings and switched on per collection. It is put on at rendition time and
       on what visitors download, so originals stay clean
