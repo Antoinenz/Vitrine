@@ -1,8 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { stat } from 'node:fs/promises';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { and, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
@@ -12,6 +11,7 @@ import { collectionAccess } from '$lib/server/access';
 import { stripMetadata } from '$lib/server/images/process';
 import { notTrashed } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
+import { attachment, withExtension } from '$lib/server/http';
 
 /**
  * Downloads a single photograph's original file.
@@ -43,14 +43,16 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 
 	const path = originalPath(photo.storageKey);
 
-	/**
-	 * The stored filename is a content hash, which would be a baffling thing to
-	 * find in a downloads folder, so the original upload name is restored.
-	 * Quotes and control characters are stripped because the value goes into a
-	 * header where they would let a crafted name inject extra directives.
-	 */
-	const safeName = photo.originalName.replace(/["\\\r\n]/g, '').slice(0, 200) || 'photo.jpg';
-	const disposition = `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+	let info;
+	try {
+		info = await stat(path);
+	} catch {
+		error(404);
+	}
+
+	// The stored filename is a content hash, which would be a baffling thing to
+	// find in a downloads folder, so the original upload name is restored.
+	const name = photo.originalName || 'photo.jpg';
 
 	/**
 	 * When the artist has asked for it, metadata is stripped on the way out.
@@ -64,17 +66,11 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 			headers: {
 				'content-type': 'image/jpeg',
 				'content-length': String(cleaned.length),
-				'content-disposition': disposition,
+				// Re-encoded as JPEG whatever it was, so a PNG must not keep its name.
+				'content-disposition': attachment(withExtension(name, '.jpg')),
 				'cache-control': 'private, no-store'
 			}
 		});
-	}
-
-	let info;
-	try {
-		info = await stat(path);
-	} catch {
-		error(404);
 	}
 
 	// Streamed, so a 60MB original never sits in memory.
@@ -82,7 +78,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 		headers: {
 			'content-type': photo.contentType,
 			'content-length': String(info.size),
-			'content-disposition': disposition,
+			'content-disposition': attachment(name),
 			'cache-control': 'private, max-age=0'
 		}
 	});
