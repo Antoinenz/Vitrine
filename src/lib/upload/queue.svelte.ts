@@ -204,8 +204,8 @@ function add(upload: Pick<UploadItem, 'id' | 'file' | 'type' | 'slug'>, kept: bo
 let resumed = false;
 
 /**
- * Carries on with whatever an earlier page did not finish. Called whenever the
- * artist is signed in on a page: after a reload, and after signing in again.
+ * Carries on with whatever was interrupted: by this page being loaded again, or
+ * by having to sign in again.
  */
 export function resume() {
 	if (hold.stopped) carryOn();

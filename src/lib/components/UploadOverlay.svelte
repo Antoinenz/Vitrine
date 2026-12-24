@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -37,9 +38,17 @@
 	const failed = $derived(failedItems());
 	const signInHref = $derived(`${resolve('/login')}?next=${encodeURIComponent(page.url.pathname)}`);
 
-	// Mounted when the artist is signed in on a page, which is exactly when there
-	// may be something to carry on with.
+	// Whatever an earlier page left unfinished.
 	onMount(resume);
+
+	/**
+	 * And what stopped because the session ran out. Being mounted says nothing
+	 * about that: going to sign in and coming back are both navigations within
+	 * the app, and this stays put through the two of them.
+	 */
+	afterNavigate((nav) => {
+		if (nav.from?.route.id === '/login') resume();
+	});
 
 	/**
 	 * Nothing would be lost, only put off until the gallery is next open. But
