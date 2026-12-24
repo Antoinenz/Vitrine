@@ -12,6 +12,7 @@ import {
 	listTrashedForOwner,
 	listTrashedBefore,
 	moveToTrash,
+	placeBetween,
 	restoreFromTrash,
 	storageKeyStillUsed
 } from './photo-store';
@@ -168,5 +169,39 @@ describe('the photograph trash', () => {
 		moveToTrash('c1', ['p2'], db);
 
 		expect(storageKeyStillUsed('shared', 'p1', db)).toBe(true);
+	});
+
+	it('finds a place of its own when a newer photograph has taken its key', () => {
+		add('p1', { sortKey: 'a0' });
+		add('p2', { sortKey: 'a1' });
+		moveToTrash('c1', ['p2'], db);
+		// What an upload mints now: the key after the last photograph still there.
+		add('p3', { sortKey: 'a1' });
+		add('p4', { sortKey: 'a2' });
+
+		restoreFromTrash('u1', 'p2', db);
+
+		const shown = listForCollection('c1', db);
+		expect(shown.map((p) => p.id)).toEqual(['p1', 'p3', 'p2', 'p4']);
+		expect(new Set(shown.map((p) => p.sortKey)).size).toBe(4);
+	});
+
+	it('can still put a photograph between two that share a key', () => {
+		add('p1', { sortKey: 'a1' });
+		add('p2', { sortKey: 'a1' });
+		add('p3', { sortKey: 'a2' });
+		const [first, second] = listForCollection('c1', db).map((p) => p.id);
+
+		expect(placeBetween('c1', 'p3', first, second, db)).toBe(true);
+		expect(listForCollection('c1', db).map((p) => p.id)).toEqual([first, 'p3', second]);
+	});
+
+	it('refuses neighbours that are no longer in that order', () => {
+		add('p1', { sortKey: 'a1' });
+		add('p2', { sortKey: 'a2' });
+		add('p3', { sortKey: 'a3' });
+
+		expect(placeBetween('c1', 'p3', 'p2', 'p1', db)).toBe(false);
+		expect(listForCollection('c1', db).map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
 	});
 });

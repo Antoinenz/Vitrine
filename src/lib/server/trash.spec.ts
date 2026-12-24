@@ -143,6 +143,20 @@ describe('the trash', () => {
 		expect(findBySlug(OWNER, 'auckland', db)?.id).toBe('c1');
 	});
 
+	it('finds a place of its own when a newer collection has taken its key', () => {
+		add('c1', 'first', { sortKey: 'Zz' });
+		add('c2', 'second', { sortKey: 'a0' });
+		moveToTrash(OWNER, 'c1', db);
+		// What creating one mints now: the key before the first still there.
+		add('c3', 'newer', { sortKey: 'Zz' });
+
+		restoreFromTrash(OWNER, 'c1', db);
+
+		const shown = listForOwner(OWNER, asc(collections.sortKey), db);
+		expect(shown.map((c) => c.id)).toEqual(['c3', 'c1', 'c2']);
+		expect(new Set(shown.map((c) => c.sortKey)).size).toBe(3);
+	});
+
 	it('will not restore a collection that is not in the trash', () => {
 		add('c1', 'auckland');
 		expect(restoreFromTrash(OWNER, 'c1', db)).toBeUndefined();

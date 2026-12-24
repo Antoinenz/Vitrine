@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../db';
-import { profiles, type User, type Visibility } from '../db/schema';
+import { profiles, type Collection, type User, type Visibility } from '../db/schema';
 import { VISIBILITIES } from '$lib/visibility';
 import { slugify, uniqueSlug, isReservedSlug } from '../slug';
 import { keyBetween, keysAfter } from '../sort-key';
@@ -220,6 +220,12 @@ export function reorderCollection(
 
 	const switchedToCustom = profile?.order !== 'custom';
 
+	/** Gives every collection a fresh key, in the order given. */
+	const renumber = (shown: Collection[]) => {
+		const keys = keysAfter(null, shown.length);
+		shown.forEach((c, i) => updateCollection(c.id, { sortKey: keys[i] }, runner));
+	};
+
 	if (switchedToCustom) {
 		/**
 		 * Freeze the order that is on screen before honouring `sortKey`.
@@ -239,9 +245,7 @@ export function reorderCollection(
 		 */
 		// `collectionOrder('date')` rather than a copy of it: one definition of
 		// what the default order is.
-		const displayed = listForOwner(user.id, collectionOrder('date'), runner);
-		const seeded = keysAfter(null, displayed.length);
-		displayed.forEach((c, i) => updateCollection(c.id, { sortKey: seeded[i] }, runner));
+		renumber(listForOwner(user.id, collectionOrder('date'), runner));
 
 		runner
 			.update(profiles)
@@ -250,15 +254,26 @@ export function reorderCollection(
 			.run();
 	}
 
-	// Read after any seeding, since that rewrote every key.
-	const before = beforeId ? findOwnedById(user.id, beforeId, runner) : null;
-	const after = afterId ? findOwnedById(user.id, afterId, runner) : null;
+	const keyOf = (neighbour: string | null) =>
+		neighbour ? (findOwnedById(user.id, neighbour, runner)?.sortKey ?? null) : null;
 
-	updateCollection(
-		id,
-		{ sortKey: keyBetween(before?.sortKey ?? null, after?.sortKey ?? null) },
-		runner
-	);
+	/**
+	 * Two neighbours with the same key leave no room between them, and no amount
+	 * of reloading would make any. Numbered afresh, in the order already shown.
+	 */
+	const clash = keyOf(beforeId);
+	if (clash !== null && clash === keyOf(afterId)) {
+		renumber(listForOwner(user.id, collectionOrder('custom'), runner));
+	}
+
+	// Read after any seeding, since that rewrote every key.
+	const before = keyOf(beforeId);
+	const after = keyOf(afterId);
+	if (before !== null && after !== null && before >= after) {
+		throw new CollectionInputError('That order is out of date. Reload and try again.');
+	}
+
+	updateCollection(id, { sortKey: keyBetween(before, after) }, runner);
 
 	return { switchedToCustom };
 }

@@ -209,11 +209,16 @@ export const actions: Actions = {
 		};
 
 		try {
-			const result = reorderCollection(
-				user,
-				String(data.get('id') ?? ''),
-				orNull(data.get('before')),
-				orNull(data.get('after'))
+			// In one transaction, so a refused move does not leave the gallery
+			// switched to custom order.
+			const result = db.transaction((tx) =>
+				reorderCollection(
+					user,
+					String(data.get('id') ?? ''),
+					orNull(data.get('before')),
+					orNull(data.get('after')),
+					tx
+				)
 			);
 			return { scope: 'reorder', ...result };
 		} catch (err) {

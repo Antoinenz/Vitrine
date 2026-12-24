@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, isNotNull, isNull, lte, ne, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNotNull, isNull, lte, ne, type SQL } from 'drizzle-orm';
 import { db } from './db';
 import { collections, type Collection } from './db/schema';
+import { keyBetween } from './sort-key';
 
 /**
  * The only module allowed to read the `collections` table.
@@ -298,9 +299,29 @@ export function restoreFromTrash(
 	let n = 2;
 	while (slugTaken(ownerId, slug, { runner })) slug = `${wanted}-${n++}`;
 
+	/**
+	 * Its place in the custom order can be claimed as well: a new collection's
+	 * sort key is minted from the first *live* one. Two sharing a key could never
+	 * be told apart by a drag, so this one steps in just after.
+	 */
+	const from = runner
+		.select({ sortKey: collections.sortKey })
+		.from(collections)
+		.where(
+			and(eq(collections.ownerId, ownerId), gte(collections.sortKey, collection.sortKey), live)
+		)
+		.orderBy(asc(collections.sortKey))
+		.all()
+		.map((c) => c.sortKey);
+
+	const sortKey =
+		from[0] === collection.sortKey
+			? keyBetween(collection.sortKey, from.find((key) => key > collection.sortKey) ?? null)
+			: collection.sortKey;
+
 	runner
 		.update(collections)
-		.set({ deletedAt: null, slug, updatedAt: new Date() })
+		.set({ deletedAt: null, slug, sortKey, updatedAt: new Date() })
 		.where(and(eq(collections.id, id), eq(collections.ownerId, ownerId)))
 		.run();
 

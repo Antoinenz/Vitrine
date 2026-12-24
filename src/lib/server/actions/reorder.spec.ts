@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { createDb } from '../db/index';
 import { users, profiles, collections, type User } from '../db/schema';
-import { reorderCollection, setVisibility } from './collection';
+import { CollectionInputError, reorderCollection, setVisibility } from './collection';
 import { listForOwner, findOwnedById } from '../collections';
 
 /**
@@ -112,6 +112,21 @@ describe('reordering collections', () => {
 
 		const changed = keysBefore.filter(([id, key]) => keysAfter.get(id as string) !== key);
 		expect(changed.map(([id]) => id)).toEqual(['c']);
+	});
+
+	it('can put a collection between two that share a key', () => {
+		db.update(collections).set({ sortKey: 'a0' }).where(eq(collections.id, 'b')).run();
+		db.update(profiles).set({ collectionOrder: 'custom' }).run();
+		const [first, second] = order();
+
+		reorderCollection(user, 'c', first, second, db);
+		expect(order()).toEqual([first, 'c', second]);
+	});
+
+	it('says so when the page it was dragged on is out of date', () => {
+		db.update(profiles).set({ collectionOrder: 'custom' }).run();
+		// Reported as something to act on, rather than as a server error.
+		expect(() => reorderCollection(user, 'c', 'b', 'a', db)).toThrow(CollectionInputError);
 	});
 
 	it('refuses a collection belonging to someone else', () => {
