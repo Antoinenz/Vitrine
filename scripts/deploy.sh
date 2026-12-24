@@ -19,7 +19,7 @@ set -euo pipefail
 HOST="${DEPLOY_HOST:-akl-104}"
 CT="${DEPLOY_CT:-114}"
 APP=/home/vitrine/gallery
-PUBLIC=https://gallery.tachyon-studios.com
+PUBLIC=https://portfolio.rossi.nz
 
 cd "$(dirname "$0")/.."
 
