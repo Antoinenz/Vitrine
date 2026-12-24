@@ -13,19 +13,34 @@
 	import EmptyState from '$lib/components/EmptyState.svelte';
 	import Uploader from '$lib/components/Uploader.svelte';
 	import { setDropTarget } from '$lib/upload/target.svelte';
+	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import { prefersReducedMotion } from '$lib/motion/gsap';
 	import { capturePhotoOrigin, cancelPhotoOrigin } from '$lib/motion/photo-open';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
+	const processing = $derived(data.unfinished?.pending ?? 0);
+	const failed = $derived(data.unfinished?.failed ?? 0);
+	refreshWhile(() => processing > 0);
+
 	/**
 	 * Opening a photo pushes its real URL while keeping the grid mounted behind
 	 * the overlay, so closing is instant and the browser's back button does the
 	 * natural thing. The same URL server-renders as a standalone page when
 	 * opened cold — see `[photoId]/+page.server.ts`.
+	 *
+	 * Found by id, not by the position it had when it was opened. History keeps
+	 * that position for as long as the tab lives, and the collection moves on: a
+	 * photograph discarded or finished processing since then would put a different
+	 * one on screen, and going forward to one past the end broke the page.
 	 */
-	const openIndex = $derived(page.state.photo?.index ?? null);
+	const openIndex = $derived.by(() => {
+		const id = page.state.photo?.id;
+		if (!id) return null;
+		const at = data.photos.findIndex((p) => p.id === id);
+		return at === -1 ? null : at;
+	});
 
 	async function openPhoto(event: MouseEvent, index: number) {
 		// Modified clicks and middle-clicks must keep opening a real tab.
@@ -414,14 +429,24 @@
 				Download all
 			</a>
 		{/if}
+		{#if processing > 0}
+			<span class="sep">·</span>
+			<span role="status">{processing} processing…</span>
+		{/if}
+		{#if failed > 0}
+			<span class="sep">·</span>
+			<a href={resolve('/admin/collections/[id]', { id: c.id })}>{failed} couldn’t be processed</a>
+		{/if}
 	</p>
 </header>
 
 {#if data.photos.length === 0}
 	{#if data.isOwner}
 		<EmptyState
-			title="This collection is empty"
-			message="Drop photographs anywhere on this page, or choose them below."
+			title={processing > 0 ? 'Getting your photographs ready' : 'This collection is empty'}
+			message={processing > 0
+				? 'They’ll appear here as each one is finished.'
+				: 'Drop photographs anywhere on this page, or choose them below.'}
 		>
 			<Uploader slug={c.slug} />
 		</EmptyState>

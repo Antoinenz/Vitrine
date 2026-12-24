@@ -38,6 +38,14 @@ export interface PhotoView {
 	src: string;
 	/** Widest width available *in the fallback format*. */
 	maxWidth: number;
+	/**
+	 * Smallest rendition, for a filmstrip or a contact sheet.
+	 *
+	 * Never assumed to be `320.webp`. A photograph narrower than that has one at
+	 * its own width instead, and an install set to AVIF has no WebP at all, so the
+	 * fixed name was a broken thumbnail in both.
+	 */
+	thumbSrc: string;
 	/** Largest rendition, for the viewer once someone zooms in. */
 	zoomSrc: string;
 	/**
@@ -57,6 +65,44 @@ const MIME: Record<string, string> = {
 
 /** Preference order when several formats exist. Smallest-first wins in <picture>. */
 const FORMAT_ORDER = ['avif', 'webp', 'jpeg'];
+
+/**
+ * The smallest rendition in a list, for showing something small.
+ *
+ * Several formats usually exist at that width. WebP first: smaller than JPEG,
+ * and readable by every browser this site otherwise works in, which AVIF is not
+ * quite. Whichever is chosen has no `<picture>` around it to fall back with.
+ */
+export function smallest<T extends { width: number; format: string }>(rows: T[]): T | undefined {
+	const order = ['webp', 'jpeg', 'avif'];
+	return [...rows].sort(
+		(a, b) => a.width - b.width || order.indexOf(a.format) - order.indexOf(b.format)
+	)[0];
+}
+
+/** A thumbnail for each photograph that has been processed. */
+export function thumbnails(photoIds: string[]): Map<string, string> {
+	const byPhoto = new Map<string, DerivativeRow[]>();
+	if (photoIds.length === 0) return new Map();
+
+	const rows = db
+		.select({
+			photoId: derivatives.photoId,
+			width: derivatives.width,
+			format: derivatives.format
+		})
+		.from(derivatives)
+		.where(inArray(derivatives.photoId, photoIds))
+		.all();
+	for (const row of rows) byPhoto.set(row.photoId, [...(byPhoto.get(row.photoId) ?? []), row]);
+
+	return new Map(
+		[...byPhoto].map(([id, mine]) => {
+			const { width, format } = smallest(mine)!;
+			return [id, `/i/${id}/${width}.${format}`];
+		})
+	);
+}
 
 type DerivativeRow = { photoId: string; width: number; format: string };
 
@@ -164,6 +210,8 @@ export function buildPhotoViews(
 		const zoomFormat = FORMAT_ORDER.find((f) => widthsFor.has(f)) ?? fallbackFormat;
 		const zoomWidth = widest(zoomFormat) ?? maxWidth;
 
+		const thumb = smallest(mine);
+
 		// Preview scrapers lag browsers on format support, so JPEG is preferred
 		// here even though it's the largest — but only at a width that exists.
 		const socialFormat = widthsFor.has('jpeg') ? 'jpeg' : fallbackFormat;
@@ -186,6 +234,7 @@ export function buildPhotoViews(
 			sources: buildSources(photo.id, mine),
 			src: `/i/${photo.id}/${maxWidth}.${fallbackFormat}`,
 			maxWidth,
+			thumbSrc: `/i/${photo.id}/${thumb?.width ?? maxWidth}.${thumb?.format ?? fallbackFormat}`,
 			zoomSrc: `/i/${photo.id}/${zoomWidth}.${zoomFormat}`,
 			socialSrc: `/i/${photo.id}/${socialWidth}.${socialFormat}`,
 			exif: projectExif(photo.exif, collection.metadataFields)

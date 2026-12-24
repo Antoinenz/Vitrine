@@ -1,4 +1,5 @@
-import { invalidateAll } from '$app/navigation';
+import { refreshPage } from '../refresh-page';
+import { imageType } from './files';
 
 /**
  * The upload queue.
@@ -26,8 +27,14 @@ const CONCURRENCY = 3;
 export type UploadStatus = 'queued' | 'uploading' | 'done' | 'error';
 
 export type UploadItem = {
+	/**
+	 * Its own identity, not the file's. The same photograph can be sent twice, to
+	 * one collection or two, and both have to be told apart in the panel.
+	 */
+	id: number;
 	file: File;
 	name: string;
+	type: string;
 	/** Which collection this file is bound for, captured at enqueue time. */
 	slug: string;
 	progress: number;
@@ -41,6 +48,8 @@ export type UploadItem = {
  * break every consumer's reference.
  */
 export const items = $state<UploadItem[]>([]);
+
+let nextId = 0;
 
 /** Files still going up, or waiting to. */
 export function activeCount(): number {
@@ -59,15 +68,16 @@ export function failedItems(): UploadItem[] {
  * showing those as failures would make a clean upload look broken.
  */
 export function enqueue(files: Iterable<File>, slug: string): number {
-	const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
-	if (incoming.length === 0) return 0;
-
-	for (const file of incoming) {
-		items.push({ file, name: file.name, slug, progress: 0, status: 'queued' });
+	let added = 0;
+	for (const file of files) {
+		const type = imageType(file);
+		if (!type) continue;
+		items.push({ id: nextId++, file, name: file.name, type, slug, progress: 0, status: 'queued' });
+		added++;
 	}
 
-	void pump();
-	return incoming.length;
+	if (added > 0) void pump();
+	return added;
 }
 
 /** Uploads one file, reporting progress. */
@@ -80,7 +90,7 @@ function upload(item: UploadItem): Promise<void> {
 			'POST',
 			`/api/collections/${encodeURIComponent(item.slug)}/upload?name=${encodeURIComponent(item.name)}`
 		);
-		xhr.setRequestHeader('content-type', item.file.type || 'application/octet-stream');
+		xhr.setRequestHeader('content-type', item.type);
 
 		xhr.upload.addEventListener('progress', (e) => {
 			if (e.lengthComputable) item.progress = e.loaded / e.total;
@@ -134,7 +144,7 @@ async function pump() {
 	pumping = false;
 	// Refreshes whatever page is showing — the photo grid, the processing badges,
 	// the stack on the artist page — in one round trip.
-	await invalidateAll();
+	await refreshPage();
 }
 
 export function retry(item: UploadItem) {

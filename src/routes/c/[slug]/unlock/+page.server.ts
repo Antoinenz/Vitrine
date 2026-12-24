@@ -7,6 +7,7 @@ import { verifyPassword, isSecureRequest } from '$lib/server/auth';
 import { collectionAccess, grantUnlock } from '$lib/server/access';
 import { rateLimit, resetRateLimit, LIMITS } from '$lib/server/rate-limit';
 import { findBySlug } from '$lib/server/collections';
+import { localPath } from '$lib/server/http';
 
 function findCollection(slug: string) {
 	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
@@ -57,12 +58,11 @@ export const actions: Actions = {
 		resetRateLimit(key);
 		grantUnlock(cookies, collection, isSecureRequest(event));
 
-		const next = url.searchParams.get('next');
 		// Confined to this collection: an attacker-supplied `next` must not turn
 		// the unlock form into a redirect to somewhere else entirely.
-		const target =
-			next && next.startsWith(`/c/${collection.slug}`) ? next : `/c/${collection.slug}`;
+		const home = `/c/${collection.slug}`;
+		const next = localPath(url.searchParams.get('next'), url.origin);
 
-		redirect(303, target);
+		redirect(303, next?.startsWith(`${home}/`) ? next : home);
 	}
 };

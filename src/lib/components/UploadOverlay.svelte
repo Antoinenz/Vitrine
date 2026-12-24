@@ -8,6 +8,7 @@
 		clearFinished
 	} from '$lib/upload/queue.svelte';
 	import { dropTarget, hold } from '$lib/upload/target.svelte';
+	import { droppedFiles } from '$lib/upload/files';
 
 	/**
 	 * Drop photos anywhere in the window.
@@ -65,21 +66,23 @@
 		depth = Math.max(0, depth - 1);
 	}
 
-	function onDrop(e: DragEvent) {
-		if (!isFileDrag(e) || !target) return;
+	async function onDrop(e: DragEvent) {
+		if (!isFileDrag(e) || !target || !e.dataTransfer) return;
 		e.preventDefault();
 		depth = 0;
 
-		const files = e.dataTransfer?.files;
-		if (!files || files.length === 0) return;
+		// Where the drop was aimed. Reading a large folder takes a moment, and the
+		// artist may have moved to another page by the time it is done.
+		const destination = target;
+		const dropped = await droppedFiles(e.dataTransfer);
 
-		if (target.kind === 'collection') {
-			enqueue(files, target.slug);
+		if (destination.kind === 'collection') {
+			enqueue(dropped.files, destination.slug);
 		} else {
-			// No collection to put them in yet: hold the files and let the page ask
-			// for a name. The redirect into the new collection flushes them.
-			const held = hold(files);
-			if (held > 0) target.onHeld(held);
+			// No collection to put them in yet: hold the files and let the page make
+			// one. Arriving at it flushes them.
+			const held = hold(dropped);
+			if (held > 0) destination.onHeld(held);
 		}
 	}
 
@@ -138,7 +141,7 @@
 		</div>
 
 		<ul>
-			{#each items as item (item.name + item.file.lastModified + item.file.size)}
+			{#each items as item (item.id)}
 				<li class:error={item.status === 'error'}>
 					<span class="name">{item.name}</span>
 

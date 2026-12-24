@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import sharp from 'sharp';
 import { extractExif, projectExif, normalizeExifTags } from './exif';
 import type { PhotoExif } from '../db/schema';
@@ -122,7 +122,8 @@ describe('normalizeExifTags', () => {
 			ExposureTime: 0.004,
 			ISO: 160,
 			FocalLength: 23,
-			DateTimeOriginal: new Date('2026-01-02T10:00:00Z')
+			// As exifr makes it: the camera's clock, read in this server's time zone.
+			DateTimeOriginal: new Date(2026, 0, 2, 10)
 		});
 
 		expect(exif).toEqual({
@@ -135,6 +136,17 @@ describe('normalizeExifTags', () => {
 			focalLength: '23mm',
 			takenAt: '2026-01-02T10:00:00.000Z'
 		});
+	});
+
+	it('keeps the time the camera showed, wherever the server is', () => {
+		for (const zone of ['Pacific/Auckland', 'America/Los_Angeles', 'UTC']) {
+			vi.stubEnv('TZ', zone);
+			const evening = new Date(2026, 0, 2, 21, 30, 5);
+			expect(normalizeExifTags({ DateTimeOriginal: evening }).exif.takenAt).toBe(
+				'2026-01-02T21:30:05.000Z'
+			);
+		}
+		vi.unstubAllEnvs();
 	});
 
 	it('renders long exposures in seconds rather than a fraction', () => {

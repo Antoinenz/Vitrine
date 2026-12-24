@@ -38,13 +38,18 @@
 	</button>
 
 	{#if variant === 'centre'}
-		<p class="formats">JPEG, PNG, WebP, AVIF, TIFF or HEIC</p>
+		<p class="formats">JPEG, PNG, WebP, AVIF or TIFF</p>
 	{/if}
 
+	<!--
+		Named one by one rather than `image/*`, for the iPhone. Told that any image
+		will do, it hands over HEIC, which the server cannot read; given a list
+		without HEIC on it, it converts the photograph to JPEG itself.
+	-->
 	<input
 		bind:this={inputEl}
 		type="file"
-		accept="image/*"
+		accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
 		multiple
 		hidden
 		onchange={(e) => {

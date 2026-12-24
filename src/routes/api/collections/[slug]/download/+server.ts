@@ -1,4 +1,6 @@
 import { error } from '@sveltejs/kit';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 // archiver 8 is pure ESM and exports format classes rather than the callable
 // factory older versions had; `import archiver from 'archiver'` fails to build.
@@ -13,6 +15,13 @@ import { rateLimit, LIMITS } from '$lib/server/rate-limit';
 import { slugify } from '$lib/server/slug';
 import { findBySlug } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
+import { stripMetadata } from '$lib/server/images/process';
+import { attachment } from '$lib/server/http';
+
+/** A buffer in pieces small enough for a stream to pause between them. */
+function* chunks(buffer: Buffer, size = 64 * 1024) {
+	for (let at = 0; at < buffer.length; at += size) yield buffer.subarray(at, at + size);
+}
 
 /**
  * Streams an entire collection as a ZIP.
@@ -22,8 +31,8 @@ import { photoNotTrashed } from '$lib/server/photo-store';
  * VPS that difference decides whether one download saturates the box. Storing
  * also means the archive streams out at disk speed.
  *
- * Nothing is buffered: entries are appended as they're read, so memory stays
- * flat whether the collection holds ten photographs or a thousand.
+ * Entries are appended as they're read, so memory stays flat whether the
+ * collection holds ten photographs or a thousand.
  */
 export const GET: RequestHandler = async ({ params, locals, cookies, getClientAddress }) => {
 	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
@@ -70,6 +79,8 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	const base = slugify(collection.title) || 'collection';
 	const pad = String(rows.length).length;
 	const seen = new Set<string>();
+	const strip = collection.stripExifOnDownload;
+	const entries: { path: string; name: string; date: Date }[] = [];
 
 	let index = 0;
 	for (const photo of rows) {
@@ -79,20 +90,59 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 
 		index++;
 		const original = photo.originalName.replace(/[/\\]/g, '_').replace(/^\.+/, '');
-		const ext = original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
+		// Stripped photographs are re-encoded as JPEG, whatever they were.
+		const ext =
+			!strip && original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
 
 		let name = `${base}/${String(index).padStart(pad, '0')}${ext}`;
 		// Defensive: duplicate entry names make some extractors silently drop files.
 		while (seen.has(name)) name = `${base}/${String(index).padStart(pad, '0')}-${seen.size}${ext}`;
 		seen.add(name);
 
-		archive.file(path, { name, date: photo.createdAt });
+		entries.push({ path, name, date: photo.createdAt });
 	}
 
-	// Kick off reading; the response streams as entries are produced.
-	void archive.finalize();
+	/**
+	 * Produces the entries while the response streams.
+	 *
+	 * "Remove metadata from downloads" has to hold here as much as on a single
+	 * photograph. It did not: the ZIP carried untouched originals, GPS included,
+	 * for a collection whose artist had ticked the box to prevent exactly that.
+	 *
+	 * Stripping means holding a re-encoded photograph in memory, so those are made
+	 * one at a time, each waiting for the last to be written out. They go in as
+	 * streams because the archive does not hold a *buffer* back for a slow reader:
+	 * given buffers it would re-encode the whole collection into memory at once,
+	 * however slowly the visitor was downloading it.
+	 */
+	async function fill() {
+		for (const { path, name, date } of entries) {
+			if (!strip) {
+				archive.file(path, { name, date });
+				continue;
+			}
 
-	const filename = `${base}.zip`;
+			const cleaned = await stripMetadata(await readFile(path));
+			// The visitor may have cancelled while that was encoding.
+			if (archive.destroyed) return;
+
+			const written = once(archive, 'entry');
+			archive.append(Readable.from(chunks(cleaned)), { name, date });
+			await written;
+		}
+		await archive.finalize();
+	}
+
+	/**
+	 * A failure part way through cannot become an error page, because the headers
+	 * have gone. Destroying the archive breaks the download off, which the
+	 * browser reports, rather than ending it neatly and leaving a ZIP with
+	 * photographs quietly missing.
+	 */
+	archive.on('error', (err: Error) => {
+		console.error(`[vitrine] ZIP of ${collection.slug} failed: ${err.message}`);
+	});
+	fill().catch((err: Error) => archive.destroy(err));
 
 	/**
 	 * No Content-Length: the exact size is computable for a stored archive, but
@@ -104,7 +154,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	return new Response(Readable.toWeb(archive) as ReadableStream, {
 		headers: {
 			'content-type': 'application/zip',
-			'content-disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+			'content-disposition': attachment(`${base}.zip`),
 			'cache-control': 'private, no-store'
 		}
 	});

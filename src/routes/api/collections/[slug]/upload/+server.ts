@@ -8,8 +8,9 @@ import { requireOwnerApi, requireOwnedCollectionBySlug } from '$lib/server/guard
 import { storeOriginal, UploadTooLargeError } from '$lib/server/storage';
 import { keyBetween } from '$lib/server/sort-key';
 import { schedule } from '$lib/server/images/worker';
+import { READS_HEIC } from '$lib/server/images/process';
 import { MAX_UPLOAD_BYTES } from '$lib/server/config';
-import { updateCollection } from '$lib/server/collections';
+import { findOwnedById, updateCollection } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
 
 /**
@@ -44,8 +45,15 @@ export const POST: RequestHandler = async (event) => {
 	if (!filename) error(400, 'Missing file name');
 
 	const contentType = event.request.headers.get('content-type') ?? '';
-	if (!ACCEPTED.has(contentType.split(';')[0].trim().toLowerCase())) {
+	const type = contentType.split(';')[0].trim().toLowerCase();
+	if (!ACCEPTED.has(type)) {
 		error(415, `Unsupported image type: ${contentType || 'unknown'}`);
+	}
+
+	// Said now, by name. Accepting it only meant a photograph that uploaded
+	// perfectly and then failed out of sight with a message about codecs.
+	if (!READS_HEIC && (type === 'image/heic' || type === 'image/heif')) {
+		error(415, 'HEIC photographs can’t be read. Export it as a JPEG and upload that.');
 	}
 
 	/**
@@ -100,12 +108,16 @@ export const POST: RequestHandler = async (event) => {
 			})
 			.run();
 
-		// The first photo uploaded becomes the cover until the artist picks one.
-		if (!collection.coverPhotoId) {
-			updateCollection(collection.id, { coverPhotoId: id }, tx);
-		} else {
-			updateCollection(collection.id, {}, tx);
-		}
+		/**
+		 * The first photo uploaded becomes the cover until the artist picks one.
+		 *
+		 * Asked again here rather than read from the collection loaded above, which
+		 * is as old as the upload is long. Three files go up at once, and all three
+		 * saw an empty collection, so the last to finish took the cover, even from
+		 * one the artist had chosen in the meantime.
+		 */
+		const cover = findOwnedById(user.id, collection.id, tx)?.coverPhotoId;
+		updateCollection(collection.id, cover ? {} : { coverPhotoId: id }, tx);
 	});
 
 	// Renditions are generated in the background; the response returns as soon as

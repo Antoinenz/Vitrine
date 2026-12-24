@@ -77,6 +77,15 @@ async function computeDominantColor(image: Sharp): Promise<string> {
  */
 sharp.concurrency(1);
 
+/**
+ * Whether this build of sharp can open an iPhone's HEIC photographs.
+ *
+ * The one npm installs cannot: the codec is patent-encumbered and left out, so
+ * its HEIF support stops at AVIF. A libvips compiled with it can, and says so
+ * here, which is why this is asked rather than assumed.
+ */
+export const READS_HEIC = !!sharp.format.heif?.input.fileSuffix?.includes('.heic');
+
 /** Width of the JPEG generated for link previews. */
 export const SOCIAL_WIDTH = 1280;
 

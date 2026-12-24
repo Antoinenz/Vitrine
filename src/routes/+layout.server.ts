@@ -4,6 +4,7 @@ import type { LayoutServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { profiles, users, legalPages } from '$lib/server/db/schema';
 import { DEFAULTS, resolveMotion } from '$lib/motion/tuning';
+import { findPortrait } from '$lib/server/portrait';
 
 /**
  * Supplies the artist's accent colour to every page.
@@ -59,7 +60,6 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 			licence: profiles.licence,
 			footerNote: profiles.footerNote,
 			footerLinks: profiles.footerLinks,
-			avatarPhotoId: profiles.avatarPhotoId,
 			motion: profiles.motion
 		})
 		.from(profiles)
@@ -88,7 +88,7 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		 * A boolean, not the id: the icon lives at a fixed path, so the page has no
 		 * use for the photo id and nothing is gained by publishing it here.
 		 */
-		hasPortrait: !!profile?.avatarPhotoId,
+		hasPortrait: findPortrait(owner.id) !== null,
 		/**
 		 * A boolean, never the id or email: the footer only needs to know whether
 		 * to offer *Sign in* or *Sign out*.

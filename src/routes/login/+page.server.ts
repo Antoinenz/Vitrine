@@ -11,18 +11,10 @@ import {
 	hashPassword
 } from '$lib/server/auth';
 import { rateLimit, resetRateLimit, LIMITS } from '$lib/server/rate-limit';
+import { localPath } from '$lib/server/http';
 
-/**
- * The `next` parameter, but only when it points back into this site.
- *
- * An attacker-supplied absolute URL would turn the sign-in form into an open
- * redirect, and `//evil.example` is a protocol-relative URL, not a local path —
- * hence rejecting a leading double slash as well.
- */
-function safeNext(url: URL): string | null {
-	const next = url.searchParams.get('next');
-	return next && next.startsWith('/') && !next.startsWith('//') ? next : null;
-}
+/** Where to go after signing in, but only when it points back into this site. */
+const safeNext = (url: URL) => localPath(url.searchParams.get('next'), url.origin);
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	// Already signed in — nothing to do here.

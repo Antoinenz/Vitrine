@@ -90,9 +90,21 @@ were wrong.
 - [x] ~~Deleting a photograph destroyed it immediately.~~ Photographs go to the
       trash like collections, with restore, purge and the same retention
 
-- [ ] Failure handling on upload: what happens on a dropped connection, a file
-      `sharp` cannot decode, a full disk
-- [ ] Progress and recovery that survive a page reload mid-upload
+- [x] ~~Photographs only appeared after a reload.~~ The page asks again every two
+      seconds while something is being processed. Not during the transfer itself,
+      because a refresh that fails reloads the page and would lose the queue
+
+- [x] ~~Dropping a folder did nothing.~~ Folders are read, subfolders included,
+      and the collection is named after the folder
+
+- [ ] Failure handling on upload: what happens on a dropped connection, a full
+      disk. A file `sharp` cannot decode is counted on the collection's page and
+      explained in the workbench
+- [ ] Progress and recovery that survive a page reload mid-upload. Nothing warns
+      about leaving the page either
+- [ ] HEIC, which is refused with an explanation: the `sharp` npm installs is
+      built without the codec. An iPhone converts to JPEG by itself when choosing
+      photographs, so this is about files copied from one
 - [ ] Collection and photo management is thin and awkward in places — being
       replaced wholesale, see [design/admin-ui.md](design/admin-ui.md)
 - [x] ~~No interface for reordering collections.~~ Drag to reorder, from the
@@ -121,6 +133,10 @@ were wrong.
       `/api/photos/…/download` joined `collections` to check access but not
       `deleted_at`, so the page 404'd while the images and originals did not.
       The guard test now covers joins as well as direct queries
+
+- [ ] The viewer shows a 1280px JPEG on an install without AVIF or JPEG in
+      `IMAGE_FORMATS`: `src` prefers JPEG, and the only one is the link preview's.
+      Soft on a large screen until zoomed
 
 - [ ] `viewer.e2e.ts` "a modified click still opens a real tab" fails roughly one
       run in three. Pre-existing, and hardened twice already — first for clicking

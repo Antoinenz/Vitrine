@@ -89,11 +89,23 @@
 		a modal decision.
 
 		A right-click on it closes the menu and is **not** prevented, so the
-		browser's own menu opens instead. That is the escape hatch for everything
-		ours does not carry — and it is the one people find without being told,
-		because the instinct when a menu is not the one you wanted is to try again.
+		browser's own menu opens instead. It closes on the `contextmenu` event and
+		not a moment sooner: closing as the button went down took the backdrop away
+		before the event arrived, so it landed on whatever was underneath and our
+		menu opened again. (Ctrl and click is a right-click too, on a Mac.)
+
+		This is the escape hatch for everything ours does not carry, and it is the
+		one people find without being told, because the instinct when a menu is not the one you wanted is to try again.
 	-->
-	<div class="backdrop" role="presentation" onpointerdown={onClose} oncontextmenu={onClose}></div>
+	<div
+		class="backdrop"
+		role="presentation"
+		onpointerdown={(e) => {
+			if (e.button !== 2 && !e.ctrlKey) onClose();
+		}}
+		onclick={onClose}
+		oncontextmenu={onClose}
+	></div>
 
 	<div
 		class="menu"

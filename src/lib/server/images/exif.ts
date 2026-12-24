@@ -66,6 +66,29 @@ function formatCamera(make?: string, model?: string): string {
 	return `${m} ${mod}`;
 }
 
+/**
+ * The clock the camera showed, recorded as though it were UTC.
+ *
+ * EXIF gives a date and time and no time zone. exifr has to put it in one to
+ * make a `Date`, and uses this server's, so what was stored depended on where
+ * the gallery happened to be hosted, and the date a visitor saw on where *they*
+ * were: a photograph taken one evening in Auckland was dated the next day.
+ * What is wanted is what the photographer's own clock said, which means undoing
+ * the conversion here and not making another when it is shown.
+ */
+function asWritten(date: Date): Date {
+	return new Date(
+		Date.UTC(
+			date.getFullYear(),
+			date.getMonth(),
+			date.getDate(),
+			date.getHours(),
+			date.getMinutes(),
+			date.getSeconds()
+		)
+	);
+}
+
 export interface ExtractedExif {
 	exif: PhotoExif;
 	/**
@@ -133,7 +156,7 @@ export function normalizeExifTags(raw: Record<string, unknown>): ExtractedExif {
 
 	const taken = (raw.DateTimeOriginal ?? raw.CreateDate) as Date | undefined;
 	if (taken instanceof Date && !Number.isNaN(taken.getTime())) {
-		exif.takenAt = taken.toISOString();
+		exif.takenAt = asWritten(taken).toISOString();
 	}
 
 	const lat = raw.latitude;

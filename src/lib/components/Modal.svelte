@@ -29,6 +29,7 @@
 	} = $props();
 
 	let dialogEl = $state<HTMLDialogElement>();
+	let pressedBackdrop = false;
 
 	/**
 	 * `showModal()` and `close()` are imperative, so the declarative `open` prop
@@ -54,11 +55,16 @@
 		// in step however the dialog was dismissed.
 		if (open) onClose();
 	}}
+	onpointerdown={(event) => (pressedBackdrop = event.target === dialogEl)}
 	onclick={(event) => {
 		// A click on the backdrop reports the dialog itself as the target, since
 		// the backdrop is a pseudo-element and not separately hittable. Anything
 		// inside reports a descendant.
-		if (event.target === dialogEl) onClose();
+		//
+		// The press has to have started there too. Selecting text and letting go
+		// outside the dialog is also a click on it, since that is what the two ends
+		// have in common, and it threw away whatever was being edited.
+		if (event.target === dialogEl && pressedBackdrop) onClose();
 	}}
 >
 	<!-- eslint-disable-next-line svelte/no-static-element-interactions -->

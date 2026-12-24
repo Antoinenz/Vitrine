@@ -12,12 +12,17 @@ import { requireOwner, requireOwnedCollection } from '$lib/server/guards';
 import { slugify, isReservedSlug } from '$lib/server/slug';
 import { hashPassword } from '$lib/server/auth';
 import { retryPhoto } from '$lib/server/images/worker';
-import { keyBetween } from '$lib/server/sort-key';
 import { slugTaken } from '$lib/server/collections';
 import { updateCollection } from '$lib/server/collections';
 import { VISIBILITIES } from '$lib/visibility';
+import { thumbnails } from '$lib/server/photos';
 import { trash, TRASH_RETENTION_DAYS } from '$lib/server/actions/trash';
-import { photoNotTrashed, moveToTrash as trashPhotos } from '$lib/server/photo-store';
+import {
+	findInCollection,
+	photoNotTrashed,
+	placeBetween,
+	moveToTrash as trashPhotos
+} from '$lib/server/photo-store';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const user = requireOwner(locals, url.pathname);
@@ -43,6 +48,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		.orderBy(asc(photos.sortKey))
 		.all();
 
+	const thumbs = thumbnails(rows.map((photo) => photo.id));
+
 	return {
 		collection: {
 			...collection,
@@ -50,7 +57,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			passwordHash: undefined,
 			hasPassword: !!collection.passwordHash
 		},
-		photos: rows,
+		photos: rows.map((photo) => ({ ...photo, thumbSrc: thumbs.get(photo.id) ?? null })),
 		metadataFields: METADATA_FIELDS,
 		// Policy lives on the server; the page only needs to be able to say it.
 		trashRetentionDays: TRASH_RETENTION_DAYS
@@ -153,7 +160,7 @@ export const actions: Actions = {
 	 * Moves a photograph between two neighbours.
 	 *
 	 * The client sends who it was dropped *between*, not a target index, so the
-	 * server mints a single fractional key with `keyBetween` and writes one row.
+	 * server mints a single fractional key and writes one row.
 	 * Sending an index would mean renumbering every sibling on each drag.
 	 */
 	reorder: async ({ locals, params, request }) => {
@@ -165,34 +172,18 @@ export const actions: Actions = {
 		const beforeId = String(data.get('beforeId') ?? '');
 		const afterId = String(data.get('afterId') ?? '');
 
-		const inCollection = (id: string) =>
-			id
-				? (db
-						.select({ sortKey: photos.sortKey })
-						.from(photos)
-						.where(and(eq(photos.id, id), eq(photos.collectionId, collection.id), photoNotTrashed))
-						.get()?.sortKey ?? null)
-				: null;
-
 		// Every id is checked against this collection, so a crafted request can't
 		// reposition a photograph using a neighbour from somewhere else.
-		if (!inCollection(photoId)) {
+		if (!findInCollection(photoId, collection.id)) {
 			return fail(404, { message: 'That photo is not in this collection.' });
 		}
 
-		const before = inCollection(beforeId);
-		const after = inCollection(afterId);
-
-		try {
-			db.update(photos)
-				.set({ sortKey: keyBetween(before, after) })
-				.where(eq(photos.id, photoId))
-				.run();
-		} catch {
-			// Neighbours arrived out of order — a stale page, or two drags racing.
-			// The next load resolves it, so this isn't worth surfacing.
-			return fail(409, { message: 'That order is out of date. Reload and try again.' });
-		}
+		// In one transaction, because it may have to renumber the whole collection.
+		const placed = db.transaction((tx) =>
+			placeBetween(collection.id, photoId, beforeId || null, afterId || null, tx)
+		);
+		// A stale page, or two drags racing.
+		if (!placed) return fail(409, { message: 'That order is out of date. Reload and try again.' });
 
 		updateCollection(collection.id, {});
 

@@ -19,6 +19,7 @@ import {
 	restoreFromTrash,
 	TRASH_RETENTION_DAYS
 } from '../collections';
+import { schedule } from '../images/worker';
 import type { Collection } from '../db/schema';
 
 /**
@@ -114,7 +115,11 @@ async function purgeRow(collection: Collection): Promise<void> {
 
 /** Restores a trashed photograph to the collection it came from. */
 export function restorePhoto(ownerId: string, photoId: string): boolean {
-	return restorePhotoRow(ownerId, photoId);
+	const restored = restorePhotoRow(ownerId, photoId);
+	// The worker leaves trashed photographs alone, so one discarded before it was
+	// processed is still waiting, and nothing else would tell the worker to look.
+	if (restored) schedule();
+	return restored;
 }
 
 /**

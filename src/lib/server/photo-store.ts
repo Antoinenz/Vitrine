@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { db } from './db';
 import { photos, collections, type Photo } from './db/schema';
+import { keyBetween, keysAfter } from './sort-key';
 
 /**
  * Reading the `photos` table, with trashed photographs left out.
@@ -97,6 +98,22 @@ export function countForCollection(collectionId: string, runner: Runner = db): n
 		.where(and(eq(photos.collectionId, collectionId), photoNotTrashed))
 		.get();
 	return row?.count ?? 0;
+}
+
+/** Photographs still being processed, and those that could not be. */
+export function countUnfinished(
+	collectionId: string,
+	runner: Runner = db
+): { pending: number; failed: number } {
+	const rows = runner
+		.select({ status: photos.status, n: sql<number>`count(*)` })
+		.from(photos)
+		.where(and(eq(photos.collectionId, collectionId), photoNotTrashed))
+		.groupBy(photos.status)
+		.all();
+	const of = (status: Photo['status']) => rows.find((row) => row.status === status)?.n ?? 0;
+
+	return { pending: of('pending') + of('processing'), failed: of('failed') };
 }
 
 /** Counts for several collections at once. */
@@ -239,12 +256,80 @@ export function moveToTrash(collectionId: string, photoIds: string[], runner: Ru
 	return affected.length;
 }
 
-/** Restores a trashed photograph to the collection it came from. */
+/**
+ * Restores a trashed photograph to the collection it came from.
+ *
+ * To the place it had, too, unless something took it. A new photograph's sort
+ * key is minted from the last *live* one, so trashing the last photograph and
+ * uploading another gives both the same key. Two photographs sharing one can
+ * never have anything put between them, so the restored one steps in just after.
+ */
 export function restoreFromTrash(ownerId: string, photoId: string, runner: Runner = db): boolean {
 	const photo = findTrashedForOwner(ownerId, photoId, runner);
 	if (!photo) return false;
 
-	runner.update(photos).set({ deletedAt: null }).where(eq(photos.id, photoId)).run();
+	const from = runner
+		.select({ sortKey: photos.sortKey })
+		.from(photos)
+		.where(
+			and(
+				eq(photos.collectionId, photo.collectionId),
+				gte(photos.sortKey, photo.sortKey),
+				photoNotTrashed
+			)
+		)
+		.orderBy(asc(photos.sortKey))
+		.all()
+		.map((p) => p.sortKey);
+
+	const sortKey =
+		from[0] === photo.sortKey
+			? keyBetween(photo.sortKey, from.find((key) => key > photo.sortKey) ?? null)
+			: photo.sortKey;
+
+	runner.update(photos).set({ deletedAt: null, sortKey }).where(eq(photos.id, photoId)).run();
+	return true;
+}
+
+/**
+ * Moves a photograph between two others, either of which may be null at an end.
+ *
+ * Returns false when the neighbours are no longer in the order the page showed,
+ * which means the page is out of date.
+ */
+export function placeBetween(
+	collectionId: string,
+	photoId: string,
+	beforeId: string | null,
+	afterId: string | null,
+	runner: Runner = db
+): boolean {
+	const keyOf = (id: string | null) =>
+		id ? (findInCollection(id, collectionId, runner)?.sortKey ?? null) : null;
+
+	/**
+	 * Neighbours with the same key leave no room between them, and reloading does
+	 * not help: every attempt to put something there would fail for ever. So the
+	 * collection is numbered afresh, in the order it is already shown in.
+	 */
+	const clash = keyOf(beforeId);
+	if (clash !== null && clash === keyOf(afterId)) {
+		const shown = listForCollection(collectionId, runner);
+		const keys = keysAfter(null, shown.length);
+		shown.forEach((p, i) =>
+			runner.update(photos).set({ sortKey: keys[i] }).where(eq(photos.id, p.id)).run()
+		);
+	}
+
+	const before = keyOf(beforeId);
+	const after = keyOf(afterId);
+	if (before !== null && after !== null && before >= after) return false;
+
+	runner
+		.update(photos)
+		.set({ sortKey: keyBetween(before, after) })
+		.where(and(eq(photos.id, photoId), eq(photos.collectionId, collectionId), photoNotTrashed))
+		.run();
 	return true;
 }
 

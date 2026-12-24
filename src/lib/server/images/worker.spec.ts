@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { eq } from 'drizzle-orm';
+import sharp from 'sharp';
+
+/**
+ * The queue, from an upload on disk to a photograph that can be served.
+ *
+ * With a data directory of its own, set before anything reads the setting: the
+ * worker takes any pending photograph it finds, so it must not share a database
+ * with another test file.
+ */
+const dir = mkdtempSync(join(tmpdir(), 'vitrine-worker-'));
+
+type Modules = {
+	worker: typeof import('./worker');
+	storage: typeof import('../storage');
+	trash: typeof import('../actions/trash');
+	store: typeof import('../photo-store');
+	db: (typeof import('../db'))['db'];
+	schema: typeof import('../db/schema');
+};
+let m: Modules;
+
+beforeAll(async () => {
+	process.env.DATA_DIR = dir;
+	process.env.IMAGE_FORMATS = 'webp';
+	m = {
+		worker: await import('./worker'),
+		storage: await import('../storage'),
+		trash: await import('../actions/trash'),
+		store: await import('../photo-store'),
+		db: (await import('../db')).db,
+		schema: await import('../db/schema')
+	};
+});
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+beforeEach(() => {
+	const { users, collections } = m.schema;
+	m.db.delete(users).run();
+	m.db.insert(users).values({ id: 'u1', email: 'a@b.c', passwordHash: 'x' }).run();
+	m.db
+		.insert(collections)
+		.values({ id: 'c1', ownerId: 'u1', slug: 'c1', title: 'C1', sortKey: 'a0' })
+		.run();
+});
+
+async function add(id: string, status: 'pending' | 'processing' | 'ready' = 'pending') {
+	const body = await sharp({
+		create: { width: 700, height: 500, channels: 3, background: '#357' }
+	})
+		.jpeg()
+		.toBuffer();
+	const stored = await m.storage.storeOriginal(Readable.from([body]), `${id}.jpg`);
+	m.db
+		.insert(m.schema.photos)
+		.values({
+			id,
+			collectionId: 'c1',
+			storageKey: stored.storageKey,
+			originalName: `${id}.jpg`,
+			contentType: 'image/jpeg',
+			bytes: body.length,
+			sortKey: 'a0',
+			status
+		})
+		.run();
+}
+
+const status = (id: string) =>
+	m.db.select().from(m.schema.photos).where(eq(m.schema.photos.id, id)).get()?.status;
+const files = (id: string) =>
+	m.db
+		.select()
+		.from(m.schema.derivatives)
+		.where(eq(m.schema.derivatives.photoId, id))
+		.all()
+		.map((d) => m.storage.derivativePath(d.storageKey));
+
+async function processed(id: string) {
+	m.worker.schedule();
+	await vi.waitFor(() => expect(status(id)).toBe('ready'), { timeout: 10_000 });
+}
+
+describe('the worker', () => {
+	it('makes renditions again when they have been deleted', async () => {
+		await add('gone');
+		await add('kept');
+		await processed('gone');
+		await processed('kept');
+		expect(await m.worker.requeueMissing()).toBe(0);
+
+		// What the documentation says may be done at any time.
+		await m.storage.deleteDerivatives('gone');
+		expect(await m.worker.requeueMissing()).toBe(1);
+		expect(status('kept')).toBe('ready');
+
+		await processed('gone');
+		for (const file of files('gone')) expect(await m.storage.exists(file)).toBe(true);
+	});
+
+	it('leaves a photograph alone when its original is missing too', async () => {
+		await add('p1');
+		await processed('p1');
+		rmSync(join(dir, 'originals'), { recursive: true });
+		await m.storage.deleteDerivatives('p1');
+
+		expect(await m.worker.requeueMissing()).toBe(0);
+		expect(status('p1')).toBe('ready');
+	});
+
+	it('picks up a photograph restored before it was processed', async () => {
+		await add('p1', 'processing');
+		m.store.moveToTrash('c1', ['p1']);
+
+		// The server restarted while it was in the trash.
+		m.worker.requeueInterrupted();
+		expect(m.trash.restorePhoto('u1', 'p1')).toBe(true);
+
+		await vi.waitFor(() => expect(status('p1')).toBe('ready'), { timeout: 10_000 });
+	});
+
+	it('leaves no files behind for a photograph purged while it was encoding', async () => {
+		await add('p1');
+		m.worker.schedule();
+		await vi.waitFor(() => expect(status('p1')).toBe('processing'), { interval: 1 });
+
+		m.store.moveToTrash('c1', ['p1']);
+		await m.trash.purgePhoto('u1', 'p1');
+
+		// Something else through the queue, so the first is known to have finished.
+		await add('p2');
+		await processed('p2');
+		await vi.waitFor(async () => {
+			expect(await m.storage.exists(join(dir, 'derivatives', 'p1', 'p1'))).toBe(false);
+		});
+	});
+});

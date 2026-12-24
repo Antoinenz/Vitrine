@@ -1,28 +1,30 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import { linkRows } from '$lib/link-rows.svelte';
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	/**
-	 * A writable `$derived`: re-seeded whenever the server sends a new profile, so
-	 * after a save the authoritative list is shown — blank rows dropped, URLs
-	 * normalised — rather than the pre-save state.
-	 */
-	let footerLinks = $derived([...data.profile.footerLinks, { label: '', url: '' }]);
+	/** Starts again after a save, with blank rows dropped and URLs normalised. */
+	const footerLinks = linkRows(() => data.profile.footerLinks);
 
 	/** Which legal page is expanded. Only one at a time; they are long. */
 	let openPage = $state<string | null>(null);
 
-	function addFooterLink() {
-		if (footerLinks.length < 8) footerLinks.push({ label: '', url: '' });
-	}
-
-	function removeFooterLink(index: number) {
-		footerLinks.splice(index, 1);
-		if (footerLinks.length === 0) footerLinks.push({ label: '', url: '' });
-	}
+	/**
+	 * Leaves the fields as they are after a save.
+	 *
+	 * The default empties a form once it has been submitted, which suits a
+	 * comment box. Here it put back whatever each field held when the page first
+	 * loaded, so a note just saved vanished, and pressing Save again would have
+	 * stored its absence.
+	 */
+	const keepFields: SubmitFunction =
+		() =>
+		({ update }) =>
+			update({ reset: false });
 </script>
 
 <svelte:head>
@@ -51,7 +53,7 @@
 			<p class="ok" role="status">Saved.</p>
 		{/if}
 
-		<form method="POST" action="?/footer" use:enhance>
+		<form method="POST" action="?/footer" use:enhance={keepFields}>
 			<div class="row">
 				<label for="footerNote">Note</label>
 				<input
@@ -77,20 +79,25 @@
 
 			<div class="row">
 				<span class="label">Footer links</span>
-				{#each footerLinks as link, i (i)}
+				{#each footerLinks.rows as link, i (i)}
 					<div class="link-row">
-						<input name="footerLinkLabel" placeholder="Label" value={link.label} maxlength="40" />
-						<input name="footerLinkUrl" placeholder="https://" value={link.url} type="url" />
+						<input
+							name="footerLinkLabel"
+							placeholder="Label"
+							bind:value={link.label}
+							maxlength="40"
+						/>
+						<input name="footerLinkUrl" placeholder="https://" bind:value={link.url} type="url" />
 						<button
 							type="button"
 							class="remove"
-							onclick={() => removeFooterLink(i)}
+							onclick={() => footerLinks.remove(i)}
 							aria-label="Remove link">×</button
 						>
 					</div>
 				{/each}
-				{#if footerLinks.length < 8}
-					<button type="button" class="ghost small" onclick={addFooterLink}>Add link</button>
+				{#if !footerLinks.full}
+					<button type="button" class="ghost small" onclick={footerLinks.add}>Add link</button>
 				{/if}
 			</div>
 
@@ -126,7 +133,7 @@
 				</button>
 
 				{#if openPage === legal.slug}
-					<form method="POST" action="?/savePage" use:enhance>
+					<form method="POST" action="?/savePage" use:enhance={keepFields}>
 						<input type="hidden" name="slug" value={legal.slug} />
 
 						<div class="row">

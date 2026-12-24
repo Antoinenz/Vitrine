@@ -167,6 +167,33 @@ describe('migrations', () => {
 		client.close();
 	});
 
+	/**
+	 * Two processes opening a new install together. The second one is let in at
+	 * the worst moment: after the first has looked and found the migration
+	 * missing, and before it has taken the lock.
+	 */
+	it('does not apply a migration another process got to first', () => {
+		const path = join(dir, 'test.db');
+		const slow = openDatabase(path);
+		const quick = openDatabase(path);
+
+		const exec = slow.exec.bind(slow);
+		let overtaken = false;
+		slow.exec = (sql: string) => {
+			if (sql.startsWith('BEGIN') && !overtaken) {
+				overtaken = true;
+				expect(runMigrations(quick).length).toBeGreaterThan(0);
+			}
+			return exec(sql);
+		};
+
+		expect(runMigrations(slow)).toEqual([]);
+		expect(overtaken).toBe(true);
+
+		slow.close();
+		quick.close();
+	});
+
 	it('cascades deletes from collection to photos and derivatives', () => {
 		const { db } = createDb(join(dir, 'test.db'));
 		db.insert(users).values({ id: 'u1', email: 'a@b.c', passwordHash: 'x' }).run();

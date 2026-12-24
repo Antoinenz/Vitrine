@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import Uploader from '$lib/components/Uploader.svelte';
 	import { setDropTarget } from '$lib/upload/target.svelte';
+	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -18,6 +19,8 @@
 		setDropTarget({ kind: 'collection', slug: data.collection.slug, title: data.collection.title });
 		return () => setDropTarget(null);
 	});
+
+	refreshWhile(() => data.photos.some((p) => p.status === 'pending' || p.status === 'processing'));
 
 	let confirmingDelete = $state(false);
 	let editingPhoto = $state<string | null>(null);
@@ -169,7 +172,7 @@
 					>
 						{#if photo.status === 'ready'}
 							<img
-								src="/i/{photo.id}/320.webp"
+								src={photo.thumbSrc}
 								alt={photo.altText || photo.originalName}
 								loading="lazy"
 								decoding="async"
@@ -266,7 +269,20 @@
 
 <section>
 	<h2>Settings</h2>
-	<form method="POST" action="?/settings" class="settings" use:enhance>
+	<!--
+		`reset: false`, or saving empties the form. Resetting puts each field back to
+		what it held when the page was built, which is nothing at all for a page
+		reached by a link, and a second save would then have stored that: no
+		description, private, every permission off.
+	-->
+	<form
+		method="POST"
+		action="?/settings"
+		class="settings"
+		use:enhance={() =>
+			({ update }) =>
+				update({ reset: false })}
+	>
 		<div class="row">
 			<label for="title">Title</label>
 			<input id="title" name="title" value={c.title} required maxlength="200" />

@@ -16,8 +16,9 @@
 	import { motionContext } from '$lib/motion/live.svelte';
 	import OwnerBar from '$lib/components/OwnerBar.svelte';
 
+	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import ProfileModal from '$lib/components/ProfileModal.svelte';
-	import { setDropTarget, heldFolderName } from '$lib/upload/target.svelte';
+	import { setDropTarget, heldFolderName, discardHeld } from '$lib/upload/target.svelte';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -30,6 +31,8 @@
 	 * to feel immediate.
 	 */
 	let creatingPlaceholder = $state(false);
+
+	refreshWhile(() => data.collections.some((c) => c.pendingCount > 0));
 
 	/**
 	 * Whether this create came from a drop, and so must navigate when it lands.
@@ -121,6 +124,8 @@
 	 * not feel like dragging.
 	 */
 	let localOrder = $state<string[] | null>(null);
+	/** What it was before this drag, to tell a move from a tile put back. */
+	let orderBefore: string[] = [];
 	let draggingId = $state<string | null>(null);
 	let reorderForm = $state<HTMLFormElement>();
 	let reorderFields = $state({ id: '', before: '', after: '' });
@@ -152,6 +157,7 @@
 	function onDragStart(event: DragEvent, id: string) {
 		draggingId = id;
 		localOrder = tiles.map((c) => c.id);
+		orderBefore = localOrder;
 		// Required for a drag to start at all in Firefox.
 		event.dataTransfer?.setData('text/plain', id);
 		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -184,6 +190,10 @@
 		if (!id || !localOrder) return;
 
 		const at = localOrder.indexOf(id);
+		// Picked up and put down again. Sending it would still switch a gallery
+		// sorted by date over to custom order, for having moved nothing.
+		if (at === orderBefore.indexOf(id)) return;
+
 		reorderFields = {
 			id,
 			before: at > 0 ? localOrder[at - 1] : '',
@@ -280,7 +290,8 @@
 			onHeld: () => {
 				suggestedTitle = heldFolderName() ?? '';
 				fromDrop = true;
-				createForm?.requestSubmit();
+				// Once the title is in the form, not before.
+				tick().then(() => createForm?.requestSubmit());
 			}
 		});
 		return () => setDropTarget(null);
@@ -443,7 +454,10 @@
 				await update({ reset: false });
 				creatingPlaceholder = false;
 
-				if (result.type !== 'success' || !result.data) return;
+				if (result.type !== 'success' || !result.data) {
+					if (goAfterCreate) discardHeld();
+					return;
+				}
 				const created = result.data as { id: string; slug: string; title: string };
 
 				if (goAfterCreate) {
@@ -559,6 +573,7 @@
 		onClose={() => (editingProfile = false)}
 		profile={data.owner.profile}
 		candidates={data.owner.candidates}
+		portraitSrc={data.owner.portraitSrc}
 		message={form?.scope === 'profile' ? form.message : null}
 		saved={form?.scope === 'profile' && !!form.saved}
 	/>
@@ -566,15 +581,8 @@
 
 {#if data.profile}
 	<header class="intro" {@attach headerEntrance}>
-		{#if data.profile.avatarPhotoId}
-			<img
-				class="avatar"
-				src="/i/{data.profile.avatarPhotoId}/320.webp"
-				alt={name}
-				width="72"
-				height="72"
-				decoding="async"
-			/>
+		{#if data.portrait}
+			<img class="avatar" src={data.portrait} alt={name} width="72" height="72" decoding="async" />
 		{/if}
 
 		<div class="intro-text">
@@ -585,7 +593,7 @@
 
 			{#if data.profile.socialLinks.length > 0}
 				<ul class="links">
-					{#each data.profile.socialLinks as link (link.url)}
+					{#each data.profile.socialLinks as link, i (i)}
 						<!-- Artist-supplied external URLs. `resolve()` is for internal route
 						     IDs and throws on anything that isn't one, so it can't apply
 						     here; the URLs are validated as http(s) when saved. -->
@@ -621,7 +629,9 @@
 	{#if switchedToCustom}
 		<p class="notice" role="status">
 			Your gallery is now in a custom order rather than sorted by date. You can put it back under
-			<a href={resolve('/settings')}>settings</a>.
+			<button type="button" class="link" onclick={() => (editingProfile = true)}
+				>Edit profile</button
+			>.
 			<button type="button" class="dismiss" onclick={() => (switchedToCustom = false)}>
 				Dismiss
 			</button>
