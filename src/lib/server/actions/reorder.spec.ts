@@ -28,9 +28,17 @@ beforeEach(() => {
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+let age = 0;
+
+/**
+ * Each a second older than the last, so by date they are listed in the order
+ * they were added. Left to the clock they usually shared a millisecond, and the
+ * test failed whenever one ticked over between them.
+ */
 function add(id: string, sortKey: string) {
+	const createdAt = new Date(Date.UTC(2026, 0, 1) - 1000 * age++);
 	db.insert(collections)
-		.values({ id, ownerId: 'u1', slug: id, title: id, sortKey, visibility: 'private' })
+		.values({ id, ownerId: 'u1', slug: id, title: id, sortKey, createdAt, visibility: 'private' })
 		.run();
 }
 
