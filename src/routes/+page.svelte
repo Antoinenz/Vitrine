@@ -74,7 +74,7 @@
 	 * right-clicking a second time, which the open menu's backdrop lets through.
 	 */
 	function onTileContextMenu(event: MouseEvent, collection: Tile) {
-		if (!data.isOwner || event.shiftKey) return;
+		if (!data.mayEdit || event.shiftKey) return;
 
 		event.preventDefault();
 		openMenu(collection, event.clientX, event.clientY);
@@ -285,7 +285,7 @@
 	 * them. Owner only — a visitor never has the overlay mounted at all.
 	 */
 	$effect(() => {
-		if (!data.isOwner) return;
+		if (!data.mayEdit) return;
 		setDropTarget({
 			kind: 'create',
 			onHeld: () => {
@@ -431,8 +431,8 @@
 	{/if}
 </svelte:head>
 
-{#if data.isOwner && data.owner}
-	<OwnerBar onEditProfile={() => (editingProfile = true)} />
+{#if data.mayEdit}
+	<OwnerBar onEditProfile={data.owner ? () => (editingProfile = true) : undefined} />
 
 	<!--
 		Real forms, submitted programmatically.
@@ -570,15 +570,17 @@
 		onClose={() => (visibilityFor = null)}
 	/>
 
-	<ProfileModal
-		open={editingProfile}
-		onClose={() => (editingProfile = false)}
-		profile={data.owner.profile}
-		candidates={data.owner.candidates}
-		portraitSrc={data.owner.portraitSrc}
-		message={form?.scope === 'profile' ? form.message : null}
-		saved={form?.scope === 'profile' && !!form.saved}
-	/>
+	{#if data.owner}
+		<ProfileModal
+			open={editingProfile}
+			onClose={() => (editingProfile = false)}
+			profile={data.owner.profile}
+			candidates={data.owner.candidates}
+			portraitSrc={data.owner.portraitSrc}
+			message={form?.scope === 'profile' ? form.message : null}
+			saved={form?.scope === 'profile' && !!form.saved}
+		/>
+	{/if}
 {/if}
 
 {#if data.profile}
@@ -610,7 +612,7 @@
 
 {#if data.collections.length === 0}
 	<p class="empty">
-		{#if data.isOwner}
+		{#if data.mayEdit}
 			<!-- A button rather than a link now: creating happens in a modal on this
 			     page, so there is nowhere to navigate to. -->
 			Nothing here yet.
@@ -683,7 +685,7 @@
 		{#each tiles as collection (collection.id)}
 			<li
 				class:dragging={draggingId === collection.id}
-				draggable={reordering && data.isOwner}
+				draggable={reordering && data.mayEdit}
 				oncontextmenu={(e) => onTileContextMenu(e, collection)}
 				ondragstart={(e) => onDragStart(e, collection.id)}
 				ondragover={(e) => onDragOver(e, collection.id)}
@@ -708,7 +710,7 @@
 					onclick={(e) => onStackClick(e, collection)}
 					onkeydown={(e) => {
 						// F2, as everywhere else that renames things in place.
-						if (data.isOwner && e.key === 'F2') {
+						if (data.mayEdit && e.key === 'F2') {
 							e.preventDefault();
 							beginRename(collection.id, collection.title);
 						}
@@ -796,7 +798,7 @@
 					</div>
 				</a>
 
-				{#if data.isOwner && !reordering}
+				{#if data.mayEdit && !reordering}
 					<!--
 						Anchored to the tile, not to the pile.
 
@@ -890,7 +892,7 @@
 							}}
 							ondblclick={(e) => e.stopPropagation()}
 						/>
-					{:else if data.isOwner}
+					{:else if data.mayEdit}
 						<!--
 								For the owner the title is a field, and the photographs are the
 								thing you click to open. That is the split File Explorer makes
@@ -928,7 +930,7 @@
 						{countOf(collection.photographs, collection.videos)}
 						<!-- The visibility badge lives in the tile's top right corner. Saying
 						     it twice made the caption busier without saying more. -->
-						{#if data.isOwner && collection.hasPassword}
+						{#if data.mayEdit && collection.hasPassword}
 							<span class="tag">password</span>
 						{/if}
 					</p>

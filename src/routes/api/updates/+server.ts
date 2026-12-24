@@ -1,6 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { requireOwnerApi } from '$lib/server/guards';
+import { requireApi } from '$lib/server/guards';
 import { startUpdate, updateStatus, UpdateError } from '$lib/server/updates';
 
 /**
@@ -11,7 +11,7 @@ import { startUpdate, updateStatus, UpdateError } from '$lib/server/updates';
  * answer from GitHub never keeps the settings waiting.
  */
 export const GET: RequestHandler = async ({ locals, url }) => {
-	requireOwnerApi(locals);
+	requireApi(locals, 'admin');
 	return json(await updateStatus(url.searchParams.has('again')), {
 		headers: { 'cache-control': 'no-store' }
 	});
@@ -19,7 +19,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 
 /** Starts the update. SvelteKit refuses this from any other site. */
 export const POST: RequestHandler = async ({ locals, request, url }) => {
-	requireOwnerApi(locals);
+	requireApi(locals, 'admin');
 	// Its own check covers only what an HTML form could send.
 	const origin = request.headers.get('origin');
 	if (origin !== url.origin) error(403, 'Not from here');

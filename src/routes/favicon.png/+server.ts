@@ -1,9 +1,7 @@
 import { error } from '@sveltejs/kit';
 import sharp from 'sharp';
-import { asc } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
-import { db } from '$lib/server/db';
-import { users } from '$lib/server/db/schema';
+import { galleryOwner } from '$lib/server/owner';
 import { derivativePath } from '$lib/server/storage';
 import { findPortrait } from '$lib/server/portrait';
 
@@ -36,12 +34,7 @@ import { findPortrait } from '$lib/server/portrait';
 const SIZE = 180;
 
 export const GET: RequestHandler = async ({ request }) => {
-	const owner = db
-		.select({ id: users.id })
-		.from(users)
-		.orderBy(asc(users.createdAt))
-		.limit(1)
-		.get();
+	const owner = galleryOwner();
 	if (!owner) error(404);
 
 	/**

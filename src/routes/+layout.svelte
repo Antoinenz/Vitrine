@@ -30,7 +30,7 @@
 	loadMotion(data.motion);
 
 	$effect.pre(() => {
-		setMotionContext({ managing: data.isOwner });
+		setMotionContext({ managing: data.mayEdit });
 	});
 
 	/**
@@ -41,7 +41,7 @@
 	 * disagree with the markup it is meant to adopt.
 	 */
 	onMount(() => {
-		if (data.isOwner && sessionStorage.getItem(PANEL_KEY) === '1') {
+		if (data.mayManage && sessionStorage.getItem(PANEL_KEY) === '1') {
 			setMotionContext({ panelOpen: true });
 		}
 	});
@@ -121,9 +121,9 @@
 		drop sixty files, navigate away, and the transfers and their progress panel
 		carry on.
 	-->
-	{#if data.isOwner}
+	{#if data.mayEdit}
 		<UploadOverlay />
-		{#if motionContext.panelOpen}
+		{#if data.mayManage && motionContext.panelOpen}
 			<MotionPanel />
 		{/if}
 	{/if}
@@ -134,7 +134,8 @@
 		licence={data.licence}
 		note={data.footerNote}
 		links={data.footerLinks}
-		isOwner={data.isOwner}
+		mayEdit={data.mayEdit}
+		mayManage={data.mayManage}
 	/>
 </div>
 

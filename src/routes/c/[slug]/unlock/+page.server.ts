@@ -1,8 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { asc } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
-import { db } from '$lib/server/db';
-import { users } from '$lib/server/db/schema';
+import { galleryOwner } from '$lib/server/owner';
 import { verifyPassword, isSecureRequest } from '$lib/server/auth';
 import { collectionAccess, grantUnlock } from '$lib/server/access';
 import { rateLimit, resetRateLimit, LIMITS } from '$lib/server/rate-limit';
@@ -10,7 +8,7 @@ import { findBySlug } from '$lib/server/collections';
 import { localPath } from '$lib/server/http';
 
 function findCollection(slug: string) {
-	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
+	const owner = galleryOwner();
 	if (!owner) error(404);
 
 	const collection = findBySlug(owner.id, slug);

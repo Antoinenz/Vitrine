@@ -11,18 +11,19 @@ import {
 	createSession,
 	setSessionCookie
 } from '$lib/server/auth';
-import { requireOwner } from '$lib/server/guards';
+import { MIN_PASSWORD } from '$lib/server/actions/people';
+import { requireAccount } from '$lib/server/guards';
 
-const MIN_LENGTH = 12;
+const MIN_LENGTH = MIN_PASSWORD;
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	const user = requireOwner(locals, url.pathname);
+	const user = requireAccount(locals, url.pathname);
 	return { forced: user.mustChangePassword };
 };
 
 export const actions: Actions = {
 	default: async (event) => {
-		const user = requireOwner(event.locals, event.url.pathname);
+		const user = requireAccount(event.locals, event.url.pathname);
 		const data = await event.request.formData();
 
 		const current = String(data.get('current') ?? '');

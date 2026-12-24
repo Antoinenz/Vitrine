@@ -1,9 +1,11 @@
 import { redirect } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { LayoutServerLoad } from './$types';
+import { galleryOwner } from '$lib/server/owner';
 import { db } from '$lib/server/db';
-import { profiles, users, legalPages } from '$lib/server/db/schema';
+import { profiles, legalPages } from '$lib/server/db/schema';
 import { DEFAULTS, resolveMotion } from '$lib/motion/tuning';
+import { atLeast } from '$lib/roles';
 import { findPortrait } from '$lib/server/portrait';
 
 /**
@@ -33,12 +35,7 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		redirect(303, '/password');
 	}
 
-	const owner = db
-		.select({ id: users.id })
-		.from(users)
-		.orderBy(asc(users.createdAt))
-		.limit(1)
-		.get();
+	const owner = galleryOwner();
 	if (!owner) {
 		return {
 			accentColor: null,
@@ -48,7 +45,8 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 			footerNote: '',
 			footerLinks: [],
 			hasPortrait: false,
-			isOwner: false,
+			mayEdit: false,
+			mayManage: false,
 			motion: DEFAULTS
 		};
 	}
@@ -97,7 +95,9 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		 * caches HTML here, but a reverse proxy put in front of the app later
 		 * would need to know that.
 		 */
-		isOwner: locals.user?.id === owner.id,
+		mayEdit: !!locals.user,
+		/** The profile, the site settings, and deleting for good. */
+		mayManage: !!locals.user && atLeast(locals.user.role, 'admin'),
 		/**
 		 * Resolved, not the stored overrides: every page needs the full set, and
 		 * resolving here means a bad stored value is repaired before it reaches a

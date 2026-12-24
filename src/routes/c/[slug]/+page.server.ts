@@ -1,8 +1,9 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
+import { galleryOwner } from '$lib/server/owner';
 import { db } from '$lib/server/db';
-import { METADATA_FIELDS, profiles, users, type Collection } from '$lib/server/db/schema';
+import { METADATA_FIELDS, profiles, type Collection } from '$lib/server/db/schema';
 import { collectionAccess } from '$lib/server/access';
 import { loadCollectionPhotos } from '$lib/server/photos';
 import { findBySlug, updateCollection } from '$lib/server/collections';
@@ -16,7 +17,7 @@ import {
 import { markingLeft, retryPhoto, schedule } from '$lib/server/images/worker';
 import { canProcessVideo } from '$lib/server/images/video';
 import { findWatermark } from '$lib/server/marks';
-import { requireOwner, requireOwnedCollectionBySlug } from '$lib/server/guards';
+import { requireEditor, requireOwnedCollectionBySlug } from '$lib/server/guards';
 import { CollectionInputError, saveSettings } from '$lib/server/actions/collection';
 import { trash, TRASH_RETENTION_DAYS } from '$lib/server/actions/trash';
 
@@ -46,7 +47,7 @@ function editing(collection: Collection) {
 }
 
 export const load: PageServerLoad = async ({ params, locals, cookies, url }) => {
-	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
+	const owner = galleryOwner();
 	if (!owner) error(404);
 
 	const collection = findBySlug(owner.id, params.slug);
@@ -61,7 +62,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies, url }) => 
 		redirect(303, `/c/${collection.slug}/unlock?next=${encodeURIComponent(url.pathname)}`);
 	}
 
-	const isOwner = locals.user?.id === owner.id;
+	const mayEdit = !!locals.user;
 	const profile = db.select().from(profiles).where(eq(profiles.userId, owner.id)).get();
 
 	return {
@@ -80,8 +81,8 @@ export const load: PageServerLoad = async ({ params, locals, cookies, url }) => 
 			name: profile?.displayName ?? '',
 			accentColor: profile?.accentColor ?? '#1c1917'
 		},
-		isOwner,
-		owner: isOwner ? editing(collection) : null
+		mayEdit,
+		owner: mayEdit ? editing(collection) : null
 	};
 };
 
@@ -95,7 +96,7 @@ function owned({
 	params: { slug: string };
 	url: URL;
 }) {
-	const user = requireOwner(locals, url.pathname);
+	const user = requireEditor(locals, url.pathname);
 	return { user, collection: requireOwnedCollectionBySlug(user.id, params.slug) };
 }
 

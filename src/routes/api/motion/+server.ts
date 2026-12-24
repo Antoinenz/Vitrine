@@ -2,7 +2,7 @@ import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { profiles } from '$lib/server/db/schema';
-import { requireOwnerApi } from '$lib/server/guards';
+import { requireApi } from '$lib/server/guards';
 import { overridesOf, resolveMotion } from '$lib/motion/tuning';
 
 /**
@@ -18,7 +18,7 @@ import { overridesOf, resolveMotion } from '$lib/motion/tuning';
  * The response is the resolved set, which is what the panel adopts as saved.
  */
 export const PUT: RequestHandler = async ({ locals, request }) => {
-	const user = requireOwnerApi(locals);
+	const user = requireApi(locals, 'admin');
 
 	let body: unknown;
 	try {

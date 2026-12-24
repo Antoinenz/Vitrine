@@ -233,7 +233,7 @@
 	 */
 	let editingSettings = $state(false);
 	onMount(() => {
-		editingSettings = data.isOwner && page.url.searchParams.has('settings');
+		editingSettings = data.mayEdit && page.url.searchParams.has('settings');
 	});
 
 	function closeSettings() {
@@ -255,7 +255,7 @@
 
 	/** Ours, unless the browser's was asked for. See the artist page. */
 	function onPhotoContextMenu(event: MouseEvent, photo: PhotoView) {
-		if (!data.isOwner || reordering || event.shiftKey) return;
+		if (!data.mayEdit || reordering || event.shiftKey) return;
 		event.preventDefault();
 		menuFor = photo;
 		menuAt = { x: event.clientX, y: event.clientY };
@@ -388,7 +388,7 @@
 	 * Owner only, so a visitor never has the overlay mounted at all.
 	 */
 	$effect(() => {
-		if (!data.isOwner) return;
+		if (!data.mayEdit) return;
 		setDropTarget({ kind: 'collection', slug: c.slug, title: c.title });
 		return () => setDropTarget(null);
 	});
@@ -581,7 +581,7 @@
 			</button>
 		{/if}
 	</p>
-	{#if data.isOwner}
+	{#if data.mayEdit}
 		<div class="owner-tools">
 			{#if data.photos.length > 0 || processing > 0}
 				<Uploader slug={c.slug} videos={data.owner?.takesVideos} />
@@ -650,7 +650,7 @@
 {/if}
 
 {#if data.photos.length === 0}
-	{#if data.isOwner}
+	{#if data.mayEdit}
 		<EmptyState
 			title={processing > 0 ? 'Getting everything ready' : 'This collection is empty'}
 			message={processing > 0
@@ -676,7 +676,7 @@
 		animates into. The first few match the photos shown in the stack on the
 		artist page, in the same order, so they can be paired up by index.
 	-->
-	{#if data.isOwner}
+	{#if data.mayEdit}
 		<form
 			method="POST"
 			action={photoAction.action}
@@ -787,7 +787,7 @@
 							onclick={() => moveBy(photo.id, 1)}>→</button
 						>
 					</div>
-				{:else if data.isOwner}
+				{:else if data.mayEdit}
 					<!--
 						A checkbox, not a click on the photograph.
 
