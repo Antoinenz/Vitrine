@@ -5,7 +5,12 @@ import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { photos } from '$lib/server/db/schema';
 import { requireOwnerApi, requireOwnedCollectionBySlug } from '$lib/server/guards';
-import { storeOriginal, UploadTooLargeError } from '$lib/server/storage';
+import {
+	DiskFullError,
+	requireRoomFor,
+	storeOriginal,
+	UploadTooLargeError
+} from '$lib/server/storage';
 import { keyBetween } from '$lib/server/sort-key';
 import { schedule } from '$lib/server/images/worker';
 import { READS_HEIC } from '$lib/server/images/process';
@@ -22,6 +27,11 @@ import { photoNotTrashed } from '$lib/server/photo-store';
  * single failure out of a batch of sixty. The filename rides in the query
  * string since there's no form field to carry it.
  *
+ * The browser may name the upload with an `id`, which becomes the photograph's.
+ * A connection can drop after the photograph is safe and before the answer gets
+ * back, and the only thing the browser can do about that is send it again. The
+ * second time it is recognised, instead of becoming a second photograph.
+ *
  * Addressed by slug, like its `download` sibling, because the caller is now the
  * public collection page — where the slug is in the URL and the id appears
  * nowhere.
@@ -37,12 +47,17 @@ const ACCEPTED = new Set([
 	'image/heif'
 ]);
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 export const POST: RequestHandler = async (event) => {
 	const user = requireOwnerApi(event.locals);
 	const collection = requireOwnedCollectionBySlug(user.id, event.params.slug);
 
 	const filename = event.url.searchParams.get('name')?.trim();
 	if (!filename) error(400, 'Missing file name');
+
+	const id = event.url.searchParams.get('id') ?? crypto.randomUUID();
+	if (!UUID.test(id)) error(400, 'Malformed upload id');
 
 	const contentType = event.request.headers.get('content-type') ?? '';
 	const type = contentType.split(';')[0].trim().toLowerCase();
@@ -71,6 +86,7 @@ export const POST: RequestHandler = async (event) => {
 
 	let stored;
 	try {
+		await requireRoomFor(declared);
 		stored = await storeOriginal(
 			Readable.fromWeb(event.request.body as never),
 			filename,
@@ -78,13 +94,19 @@ export const POST: RequestHandler = async (event) => {
 		);
 	} catch (err) {
 		if (err instanceof UploadTooLargeError) error(413, err.message);
+		if (err instanceof DiskFullError) error(507, err.message);
 		if (err instanceof Error && /empty/i.test(err.message)) error(400, 'File is empty');
 		throw err;
 	}
 
-	const id = crypto.randomUUID();
+	const outcome = db.transaction((tx) => {
+		const already = tx
+			.select({ collectionId: photos.collectionId })
+			.from(photos)
+			.where(eq(photos.id, id))
+			.get();
+		if (already) return already.collectionId === collection.id ? 'repeat' : 'taken';
 
-	db.transaction((tx) => {
 		// Appended to the end of the collection, in the order files were sent.
 		const last = tx
 			.select({ sortKey: photos.sortKey })
@@ -118,7 +140,11 @@ export const POST: RequestHandler = async (event) => {
 		 */
 		const cover = findOwnedById(user.id, collection.id, tx)?.coverPhotoId;
 		updateCollection(collection.id, cover ? {} : { coverPhotoId: id }, tx);
+		return 'added';
 	});
+
+	if (outcome === 'taken') error(409, 'That upload id belongs to another photograph');
+	if (outcome === 'repeat') return json({ id, bytes: stored.bytes, deduplicated: true });
 
 	// Renditions are generated in the background; the response returns as soon as
 	// the bytes are safely on disk so a batch upload isn't gated on encoding.

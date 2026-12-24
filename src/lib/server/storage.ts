@@ -1,5 +1,5 @@
 import { createWriteStream } from 'node:fs';
-import { mkdir, rename, unlink, stat, rm } from 'node:fs/promises';
+import { mkdir, rename, unlink, stat, statfs, rm } from 'node:fs/promises';
 import { dirname, join, resolve, sep, extname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
@@ -72,6 +72,30 @@ export class UploadTooLargeError extends Error {
 	}
 }
 
+/** Thrown when there is nowhere left to put an upload. */
+export class DiskFullError extends Error {
+	constructor() {
+		super('The server’s disk is full');
+		this.name = 'DiskFullError';
+	}
+}
+
+/**
+ * Kept free, over and above the photograph itself.
+ *
+ * Its renditions are still to come, and the database is on the same disk. An
+ * upload that takes the last of the space succeeds, and then everything after
+ * it fails: the processing, and the next thing the artist tries to save.
+ */
+const DISK_RESERVE_BYTES = 256 * 1024 * 1024;
+
+/** Refuses, before a byte is written, an upload that would fill the disk. */
+export async function requireRoomFor(bytes: number, reserve = DISK_RESERVE_BYTES): Promise<void> {
+	await mkdir(DATA_DIR, { recursive: true });
+	const { bavail, bsize } = await statfs(DATA_DIR);
+	if (bavail * bsize < bytes + reserve) throw new DiskFullError();
+}
+
 /**
  * A pass-through that accumulates size, SHA-256 and CRC-32 as bytes flow by, so
  * a large upload is hashed in one pass without ever being held in memory.
@@ -127,6 +151,9 @@ export async function storeOriginal(
 		await pipeline(source, digestStream, createWriteStream(tmpPath));
 	} catch (err) {
 		await unlink(tmpPath).catch(() => {});
+		// A quota reads the same to whoever is uploading: no room.
+		const { code } = err as NodeJS.ErrnoException;
+		if (code === 'ENOSPC' || code === 'EDQUOT') throw new DiskFullError();
 		throw err;
 	}
 
