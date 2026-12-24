@@ -1,5 +1,4 @@
 import { error, json } from '@sveltejs/kit';
-import { Readable } from 'node:stream';
 import { and, desc, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
@@ -7,18 +6,20 @@ import { photos } from '$lib/server/db/schema';
 import { requireOwnerApi, requireOwnedCollectionBySlug } from '$lib/server/guards';
 import {
 	DiskFullError,
+	partSize,
 	requireRoomFor,
 	storeOriginal,
+	storeParts,
 	UploadTooLargeError
 } from '$lib/server/storage';
 import { keyBetween } from '$lib/server/sort-key';
 import { schedule } from '$lib/server/images/worker';
-import { MAX_UPLOAD_BYTES } from '$lib/server/config';
+import { bodyOf, kindOf, limitOf, refusedBySize, UPLOAD_ID } from '$lib/server/uploads';
 import { findOwnedById, updateCollection } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
 
 /**
- * Receives one photo per request, as a raw body.
+ * Receives one photograph or video per request, as a raw body.
  *
  * Deliberately not a multipart form. A raw body streams straight from the
  * socket to disk without a parser holding any of it in memory, and one request
@@ -31,22 +32,20 @@ import { photoNotTrashed } from '$lib/server/photo-store';
  * back, and the only thing the browser can do about that is send it again. The
  * second time it is recognised, instead of becoming a second photograph.
  *
+ * A large file has arrived already, a piece at a time (see `api/uploads`). Then
+ * there is no body, and `parts` says how many bytes there should be.
+ *
  * Addressed by slug, like its `download` sibling, because the caller is now the
  * public collection page — where the slug is in the URL and the id appears
  * nowhere.
  */
 
-const ACCEPTED = new Set([
-	'image/jpeg',
-	'image/png',
-	'image/webp',
-	'image/avif',
-	'image/tiff',
-	'image/heic',
-	'image/heif'
-]);
+const TAKEN = 'That upload id belongs to another photograph';
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** The collection a photograph with this id is in already. */
+const existing = (id: string, runner: Pick<typeof db, 'select'> = db) =>
+	runner.select({ collectionId: photos.collectionId }).from(photos).where(eq(photos.id, id)).get()
+		?.collectionId;
 
 export const POST: RequestHandler = async (event) => {
 	const user = requireOwnerApi(event.locals);
@@ -56,49 +55,45 @@ export const POST: RequestHandler = async (event) => {
 	if (!filename) error(400, 'Missing file name');
 
 	const id = event.url.searchParams.get('id') ?? crypto.randomUUID();
-	if (!UUID.test(id)) error(400, 'Malformed upload id');
-
-	const contentType = event.request.headers.get('content-type') ?? '';
-	const type = contentType.split(';')[0].trim().toLowerCase();
-	if (!ACCEPTED.has(type)) {
-		error(415, `Unsupported image type: ${contentType || 'unknown'}`);
-	}
+	if (!UPLOAD_ID.test(id)) error(400, 'Malformed upload id');
 
 	/**
-	 * Reject an oversized upload from its declared length before reading the
-	 * body, so we don't spend disk and time on something we'll discard. The
-	 * header is client-controlled, so `storeOriginal` enforces the real limit
-	 * again as bytes actually arrive.
+	 * Refused from its declared type and length before reading the body, so we
+	 * don't spend disk and time on something we'll discard. The header is
+	 * client-controlled, so the limit is enforced again as bytes actually arrive.
 	 */
-	const declared = Number(event.request.headers.get('content-length') ?? 0);
-	if (declared > MAX_UPLOAD_BYTES) {
-		error(413, `File is larger than the ${Math.floor(MAX_UPLOAD_BYTES / 1024 / 1024)}MB limit`);
-	}
-
-	if (!event.request.body) error(400, 'Empty request body');
+	const contentType = event.request.headers.get('content-type') ?? '';
+	const parts = event.url.searchParams.get('parts');
+	const declared = Number(parts ?? event.request.headers.get('content-length') ?? 0);
+	const kind = kindOf(contentType, declared);
 
 	let stored;
 	try {
-		await requireRoomFor(declared);
-		stored = await storeOriginal(
-			Readable.fromWeb(event.request.body as never),
-			filename,
-			MAX_UPLOAD_BYTES
-		);
+		if (parts !== null) {
+			// Everything has arrived already, unless this is the second time of asking
+			// and it has been stored as well.
+			const part = `${user.id}-${id}`;
+			if (existing(id)) {
+				if (existing(id) !== collection.id) error(409, TAKEN);
+				return json({ id, bytes: declared, deduplicated: true });
+			}
+			if ((await partSize(part)) !== declared) error(425, 'Some of the file is missing');
+			stored = await storeParts(part, filename);
+		} else {
+			const body = bodyOf(event.request);
+			await requireRoomFor(declared);
+			stored = await storeOriginal(body, filename, limitOf(kind));
+		}
 	} catch (err) {
 		if (err instanceof UploadTooLargeError) error(413, err.message);
 		if (err instanceof DiskFullError) error(507, err.message);
 		if (err instanceof Error && /empty/i.test(err.message)) error(400, 'File is empty');
-		throw err;
+		refusedBySize(err);
 	}
 
 	const outcome = db.transaction((tx) => {
-		const already = tx
-			.select({ collectionId: photos.collectionId })
-			.from(photos)
-			.where(eq(photos.id, id))
-			.get();
-		if (already) return already.collectionId === collection.id ? 'repeat' : 'taken';
+		const already = existing(id, tx);
+		if (already) return already === collection.id ? 'repeat' : 'taken';
 
 		// Appended to the end of the collection, in the order files were sent.
 		const last = tx
@@ -114,6 +109,7 @@ export const POST: RequestHandler = async (event) => {
 				id,
 				collectionId: collection.id,
 				storageKey: stored.storageKey,
+				kind,
 				originalName: filename,
 				contentType,
 				bytes: stored.bytes,
@@ -136,7 +132,7 @@ export const POST: RequestHandler = async (event) => {
 		return 'added';
 	});
 
-	if (outcome === 'taken') error(409, 'That upload id belongs to another photograph');
+	if (outcome === 'taken') error(409, TAKEN);
 	if (outcome === 'repeat') return json({ id, bytes: stored.bytes, deduplicated: true });
 
 	// Renditions are generated in the background; the response returns as soon as

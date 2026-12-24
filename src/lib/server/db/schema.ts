@@ -1,4 +1,12 @@
-import { sqliteTable, blob, text, integer, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+	sqliteTable,
+	blob,
+	text,
+	integer,
+	index,
+	uniqueIndex,
+	real
+} from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
 import type { MarkPosition } from '../../watermark';
 
@@ -241,6 +249,17 @@ export const photos = sqliteTable(
 		bytes: integer('bytes').notNull(),
 		width: integer('width').notNull().default(0),
 		height: integer('height').notNull().default(0),
+
+		/**
+		 * A video is a photograph with a film behind it: its poster goes through
+		 * everything a photograph does, and is all the grid, the stacks and the link
+		 * previews ever need to know about.
+		 */
+		kind: text('kind').$type<'photo' | 'video'>().notNull().default('photo'),
+		/** In seconds. Videos only, as is the next one. */
+		duration: real('duration'),
+		/** The film as it is served: H.264, whatever was uploaded. Null until it is made. */
+		videoKey: text('video_key'),
 
 		/** ThumbHash bytes, base64. ~25 bytes: inlined, so placeholders cost no request. */
 		thumbhash: text('thumbhash'),

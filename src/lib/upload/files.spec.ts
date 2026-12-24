@@ -1,16 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { droppedFiles, imageType } from './files';
+import { droppedFiles, mediaType } from './files';
 
-describe('imageType', () => {
+describe('mediaType', () => {
 	it('believes the browser when it says something', () => {
-		expect(imageType({ name: 'a.jpg', type: 'image/jpeg' })).toBe('image/jpeg');
-		expect(imageType({ name: 'notes.jpg', type: 'text/plain' })).toBeNull();
+		expect(mediaType({ name: 'a.jpg', type: 'image/jpeg' })).toBe('image/jpeg');
+		expect(mediaType({ name: 'notes.jpg', type: 'text/plain' })).toBeNull();
 	});
 
 	it('goes by the name when it does not', () => {
-		expect(imageType({ name: 'IMG_0001.HEIC', type: '' })).toBe('image/heic');
-		expect(imageType({ name: '.DS_Store', type: '' })).toBeNull();
-		expect(imageType({ name: 'jpg', type: '' })).toBe('image/jpeg');
+		expect(mediaType({ name: 'IMG_0001.HEIC', type: '' })).toBe('image/heic');
+		expect(mediaType({ name: 'IMG_0002.MOV', type: '' })).toBe('video/quicktime');
+		expect(mediaType({ name: '.DS_Store', type: '' })).toBeNull();
+		expect(mediaType({ name: 'jpg', type: '' })).toBe('image/jpeg');
 	});
 });
 

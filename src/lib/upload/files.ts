@@ -11,19 +11,25 @@ const BY_EXTENSION: Record<string, string> = {
 	tif: 'image/tiff',
 	tiff: 'image/tiff',
 	heic: 'image/heic',
-	heif: 'image/heif'
+	heif: 'image/heif',
+	mp4: 'video/mp4',
+	m4v: 'video/x-m4v',
+	mov: 'video/quicktime',
+	webm: 'video/webm',
+	mkv: 'video/x-matroska',
+	'3gp': 'video/3gpp'
 };
 
 /**
- * The image type of a file, or null when it is not an image.
+ * The type of a photograph or video, or null when it is neither.
  *
  * The name is asked when the browser does not know. That is not only for
  * obscure formats: Chrome and Firefox give a HEIC photograph no type at all on
  * most systems, so photographs straight off a phone were being dropped without
  * a word, as though nothing had happened.
  */
-export function imageType(file: { name: string; type: string }): string | null {
-	if (file.type) return file.type.startsWith('image/') ? file.type : null;
+export function mediaType(file: { name: string; type: string }): string | null {
+	if (file.type) return /^(image|video)\//.test(file.type) ? file.type : null;
 	return BY_EXTENSION[file.name.split('.').pop()?.toLowerCase() ?? ''] ?? null;
 }
 

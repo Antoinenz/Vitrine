@@ -92,6 +92,12 @@ if (IMAGE_FORMATS.length === 0) {
 /** Largest accepted upload, per file. */
 export const MAX_UPLOAD_BYTES = int('MAX_UPLOAD_MB', 100) * 1024 * 1024;
 
+/** The same for a video. It arrives in pieces, so nothing in front needs to allow it. */
+export const MAX_VIDEO_BYTES = int('MAX_VIDEO_MB', 2048) * 1024 * 1024;
+
+/** Only needed for videos. Without it the gallery is photographs only. */
+export const FFMPEG_PATH = str('FFMPEG_PATH', 'ffmpeg');
+
 /**
  * How many photos are processed concurrently. Each sharp pipeline can hold a
  * decoded 4K bitmap plus its encode buffers, so this is the main lever on peak

@@ -3,7 +3,13 @@ import { Readable } from 'node:stream';
 import { readFile } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
 import {
+	appendPart,
+	cleanTempFiles,
+	MisplacedPartError,
+	partSize,
 	storeOriginal,
+	storeParts,
+	UploadTooLargeError,
 	originalPath,
 	derivativePath,
 	derivativeKey,
@@ -143,5 +149,52 @@ describe('derivatives', () => {
 		// The write goes via a temp file and is renamed into place, so a reader can
 		// never observe a half-written image.
 		expect(await exists(`${derivativePath(key)}.${process.pid}.tmp`)).toBe(false);
+	});
+});
+
+describe('a file sent in pieces', () => {
+	const send = (id: string, offset: number, text: string, most?: number) =>
+		appendPart(id, offset, streamOf(text), most);
+
+	it('is the same file in the end, and gone from where it was put together', async () => {
+		const id = crypto.randomUUID();
+		const content = `one ${crypto.randomUUID()}`;
+		expect(await send(id, 0, content)).toBe(content.length);
+		expect(await send(id, content.length, ' two')).toBe(content.length + 4);
+
+		const stored = await storeParts(id, 'film.MP4');
+		expect(await readFile(originalPath(stored.storageKey), 'utf8')).toBe(`${content} two`);
+		expect(stored.crc32).toBe(crc32(`${content} two`) >>> 0);
+		expect(await partSize(id)).toBe(0);
+	});
+
+	it('refuses a piece that does not follow, and says where it had got to', async () => {
+		const id = crypto.randomUUID();
+		await send(id, 0, 'abc');
+		await expect(send(id, 0, 'abc')).rejects.toMatchObject({ size: 3 });
+		await expect(send(id, 9, 'abc')).rejects.toThrow(MisplacedPartError);
+		expect(await partSize(id)).toBe(3);
+	});
+
+	it('keeps what arrived before the connection broke', async () => {
+		const id = crypto.randomUUID();
+		const broken = Readable.from(
+			(async function* () {
+				yield Buffer.from('abc');
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				throw new Error('gone');
+			})()
+		);
+		await expect(appendPart(id, 0, broken)).rejects.toThrow('gone');
+		expect(await partSize(id)).toBe(3);
+		// And survives a restart, when everything else unfinished is cleared away.
+		await cleanTempFiles();
+		expect(await send(id, 3, 'def')).toBe(6);
+	});
+
+	it('holds to the limit over all of them together', async () => {
+		const id = crypto.randomUUID();
+		await send(id, 0, 'abc', 5);
+		await expect(send(id, 3, 'def', 5)).rejects.toThrow(UploadTooLargeError);
 	});
 });

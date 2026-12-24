@@ -62,6 +62,8 @@ export default defineConfig({
 			IMAGE_FORMATS: 'webp',
 			// Tests ask nobody outside this machine anything.
 			UPDATE_FEED: 'off',
+			// As in the image.
+			BODY_SIZE_LIMIT: '512M',
 			WORKER_CONCURRENCY: '4'
 		}
 	}

@@ -406,9 +406,9 @@ test('the same photograph can be sent twice', async ({ page }) => {
 	writeFileSync(file, await makeJpeg());
 
 	const uploaded = page.locator('aside.panel').getByText('Uploaded', { exact: true });
-	await page.locator('input[type=file]').setInputFiles(file);
+	await page.locator('input[type=file]').first().setInputFiles(file);
 	await expect(uploaded).toHaveCount(1, { timeout: 15_000 });
-	await page.locator('input[type=file]').setInputFiles(file);
+	await page.locator('input[type=file]').first().setInputFiles(file);
 	await expect(uploaded).toHaveCount(2, { timeout: 15_000 });
 
 	expect(errors).toEqual([]);

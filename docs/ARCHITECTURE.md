@@ -18,13 +18,22 @@ Requiring Redis to resize images would be the heaviest operational cost in an ap
 
 ## An upload is finished when the server says so
 
-Sixty photographs take minutes to send, and in that time a laptop sleeps, a tunnel drops, a tab gets closed or a session runs out. None of that should leave the artist working out which ones arrived. Three things together see to it, all in `src/lib/upload`:
+Sixty photographs take minutes to send, and in that time a laptop sleeps, a tunnel drops, a tab gets closed or a session runs out. None of that should leave the artist working out which ones arrived. Four things together see to it, all in `src/lib/upload`:
 
 - **Waiting files are copied into IndexedDB.** A page can't ask again for a file it was handed, so without a copy a reload loses it. The next page to open takes over what is left. A tab holds a Web Lock while it is alive, which is how another one knows to leave its uploads alone, and how it is told when they are free.
 - **Every upload carries an id, which becomes the photograph's.** If the connection drops after the file is stored and before the answer arrives, the browser can only send it again. The server recognises the id and answers as it would have the first time, so sending twice is always safe and nothing needs to be careful about it.
+- **A large file arrives in pieces**, into one file on the server that only ever grows. Its size is all there is to know about how far along it is, so after any interruption the browser asks for that and goes on from there. The last request is the same one a small file is sent with, without a body.
 - **A failure is one of four things** (`failure.ts`): the server isn't there, so wait for it; something passed, so try again shortly; it would be the same for every file, so stop and say so once; or it's about this file. Only the last is shown as a failed photograph.
 
 Copies are removed as each photograph arrives, on Cancel, and on signing out. A private window may refuse to store files. Uploading still works there, but a reload loses what was left, which is why leaving the page always asks first.
+
+## A video is a photograph that also plays
+
+One table, one queue, one order. A video has a poster, taken a second in, and everything that shows a photograph shows that: the stack, the grid, the filmstrip, the link preview. Only the viewer knows more, and puts the film in the poster's place when it is asked to.
+
+The film is made by ffmpeg, which is a separate program and not a dependency. Bundling one would treble the size of an install for people who only have photographs. Without it, videos are refused as they are sent, which is when the artist is there to read why.
+
+It is served by a route of its own because of ranges. A player asks for the file a piece at a time, and Safari will not play one that cannot be had that way.
 
 ## Ordering uses fractional keys
 

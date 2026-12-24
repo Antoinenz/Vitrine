@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { photos, collections } from '$lib/server/db/schema';
-import { originalPath } from '$lib/server/storage';
+import { derivativePath, originalPath } from '$lib/server/storage';
 import { collectionAccess } from '$lib/server/access';
 import { forDownload } from '$lib/server/images/process';
 import { notTrashed } from '$lib/server/collections';
@@ -42,7 +42,17 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	// collection that isn't visible at all.
 	if (!collection.downloadsEnabled && !isOwner) error(404);
 
-	const path = originalPath(photo.storageKey);
+	const mark = isOwner ? null : markFor(collection);
+	const change = collection.stripExifOnDownload || !!mark;
+
+	/**
+	 * A video is not made again for each visitor. The film they have been watching
+	 * already has the watermark in it and the metadata left out, so when either is
+	 * asked for, that is what they get. The artist's own is what they uploaded.
+	 */
+	const film = photo.kind === 'video' && change && !isOwner;
+	if (film && !photo.videoKey) error(404);
+	const path = film ? derivativePath(photo.videoKey!) : originalPath(photo.storageKey);
 
 	let info;
 	try {
@@ -53,7 +63,8 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 
 	// The stored filename is a content hash, which would be a baffling thing to
 	// find in a downloads folder, so the original upload name is restored.
-	const name = photo.originalName || 'photo.jpg';
+	const original = photo.originalName || 'photo.jpg';
+	const name = film ? withExtension(original, '.mp4') : original;
 
 	/**
 	 * When the artist has asked for it, metadata is stripped on the way out.
@@ -64,8 +75,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	 * The same goes for a watermark, except that the artist gets their own work
 	 * back without one.
 	 */
-	const mark = isOwner ? null : markFor(collection);
-	if (collection.stripExifOnDownload || mark) {
+	if (change && photo.kind === 'photo') {
 		const cleaned = await forDownload(await readFile(path), mark);
 		return new Response(new Uint8Array(cleaned), {
 			headers: {
@@ -81,7 +91,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	// Streamed, so a 60MB original never sits in memory.
 	return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
 		headers: {
-			'content-type': photo.contentType,
+			'content-type': film ? 'video/mp4' : photo.contentType,
 			'content-length': String(info.size),
 			'content-disposition': attachment(name),
 			'cache-control': 'private, max-age=0'

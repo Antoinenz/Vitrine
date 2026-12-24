@@ -32,7 +32,7 @@ Early development. It works end to end and it has been run in anger by exactly o
 | Reordering photographs within a collection      | ✅ Drag to arrange                                          |
 | Reordering collections themselves               | ✅ Drag to arrange, from the context menu                   |
 | Object storage (S3 / R2)                        | ⬜ Planned                                                  |
-| Video                                           | ⬜ Planned                                                  |
+| Video                                           | ✅ Where ffmpeg is installed, which it is in the image      |
 | Watermarking                                    | ✅ Words or a picture, switched on per collection           |
 | Collaborator accounts                           | ⬜ Considering                                              |
 | Open multi-tenant hosting                       | ❌ Not planned — see below                                  |
@@ -48,10 +48,6 @@ A gallery is an unusually hostile page for extensions that attach to images, and
 Docker is the only path today, and it still assumes you have somewhere to run it. The intent is a cloud-hosted option with **object storage (S3 or Cloudflare R2)** for originals and renditions, so a photographer with no server and no interest in acquiring one can still have a gallery.
 
 That means storage has to stop being a filesystem path and start being an interface. `DATA_DIR` is currently the whole backup surface, which is a genuine virtue of the current design — the replacement has to keep "your work is yours, and you can take it with you" true.
-
-### Video
-
-Alongside photographs, in the same collections. The processing queue already survives crashes and resumes at startup, which is the part that matters most when a job takes minutes rather than seconds.
 
 ### Download protection
 

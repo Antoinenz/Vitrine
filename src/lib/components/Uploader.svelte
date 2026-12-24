@@ -18,16 +18,20 @@
 	 */
 	let {
 		slug,
-		variant = 'compact'
+		variant = 'compact',
+		videos = false
 	}: {
 		slug: string;
 		/** `centre` is the empty-collection affordance; `compact` sits in a header. */
 		variant?: 'centre' | 'compact';
+		/** Whether this server can do anything with one. */
+		videos?: boolean;
 	} = $props();
 
 	let inputEl: HTMLInputElement;
 
-	const FORMATS = 'image/jpeg,image/png,image/webp,image/avif,image/tiff';
+	const PHOTOS = 'image/jpeg,image/png,image/webp,image/avif,image/tiff';
+	const VIDEOS = 'video/mp4,video/quicktime,video/webm,video/x-m4v,video/x-matroska,.mkv';
 
 	/**
 	 * HEIC is offered everywhere except on the devices that make it.
@@ -40,12 +44,13 @@
 	 * Decided on mount, so the server and the browser agree on the first render. An
 	 * iPad says it is a Mac, and is told apart by its touchscreen.
 	 */
-	let accept = $state(FORMATS);
+	let heic = $state('');
+	const accept = $derived([PHOTOS, heic, videos && VIDEOS].filter(Boolean).join());
 	onMount(() => {
 		const converts =
 			/iPhone|iPad|iPod/.test(navigator.userAgent) ||
 			(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-		if (!converts) accept = `${FORMATS},image/heic,image/heif,.heic,.heif`;
+		if (!converts) heic = 'image/heic,image/heif,.heic,.heif';
 	});
 </script>
 
@@ -56,11 +61,11 @@
 	{/if}
 
 	<button type="button" onclick={() => inputEl.click()}>
-		{variant === 'centre' ? 'Choose files' : 'Upload photos'}
+		{variant === 'centre' ? 'Choose files' : videos ? 'Upload' : 'Upload photos'}
 	</button>
 
 	{#if variant === 'centre'}
-		<p class="formats">JPEG, HEIC, PNG, WebP, AVIF or TIFF</p>
+		<p class="formats">JPEG, HEIC, PNG, WebP, AVIF or TIFF{videos ? ', and videos' : ''}</p>
 	{/if}
 
 	<input

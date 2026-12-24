@@ -4,6 +4,7 @@
 	import { gsap, prefersReducedMotion, MOTION } from '$lib/motion/gsap';
 	import { detailPanel } from '$lib/motion/entrance';
 	import { playPhotoOpen } from '$lib/motion/photo-open';
+	import { lasting } from '$lib/video';
 	import { motion } from '$lib/motion/live.svelte';
 	import { browser } from '$app/environment';
 	import type { PhotoView } from '$lib/server/photos';
@@ -33,6 +34,8 @@
 	} = $props();
 
 	const photo = $derived(photos[index]);
+	/** `photograph`, or `video`. What is on the stage is a video's poster until it plays. */
+	const noun = $derived(photo.video ? 'video' : 'photograph');
 
 	let showMetadata = $state(false);
 	let containerEl = $state<HTMLElement>();
@@ -71,6 +74,7 @@
 	 * has trained people to expect.
 	 */
 	function zoomAt(factor: number, clientX?: number, clientY?: number) {
+		if (photo.video) return;
 		const next = Math.max(1, Math.min(MAX_ZOOM, zoom * factor));
 		if (next === zoom) return;
 
@@ -177,7 +181,9 @@
 		(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ===
 			true;
 
-	const wantsFull = $derived(loadState === 'ready' && (zoomed || (settled && !savesData)));
+	const wantsFull = $derived(
+		loadState === 'ready' && !photo.video && (zoomed || (settled && !savesData))
+	);
 
 	/**
 	 * How much of the full rendition has arrived, 0–1, or null when nothing is
@@ -336,6 +342,29 @@
 
 		return () => abort.abort();
 	});
+
+	// --- video --------------------------------------------------------------
+
+	let filmEl = $state<HTMLVideoElement>();
+
+	/**
+	 * Whether the film has taken its poster's place.
+	 *
+	 * Only when it is asked for. Until then a video costs a visitor no more than a
+	 * photograph does, and nothing makes a sound by itself.
+	 */
+	let playing = $state(false);
+
+	$effect(() => {
+		void photoId;
+		playing = false;
+	});
+
+	function play() {
+		playing = true;
+		// The button that was pressed is gone. Back to where the keys work.
+		containerEl?.focus();
+	}
 
 	/** Which way the last step went, so the arrival slides in from the far side. */
 	let slideFrom = $state(0);
@@ -500,6 +529,8 @@
 	function onSwipeStart(event: PointerEvent) {
 		// Only bare touch drags swipe; a zoomed photo is being panned instead.
 		if (event.pointerType === 'mouse' || zoomed) return;
+		// Moving through a film is a drag as well.
+		if (event.target === filmEl) return;
 		swipeStart = { x: event.clientX, y: event.clientY };
 	}
 
@@ -632,6 +663,8 @@
 		// in history, moving between desktops. Shift is left out because "+" needs
 		// it on most keyboards.
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
+		// Clicked into, the player has keys of its own: seeking, and the volume.
+		if (filmEl && event.target === filmEl && event.key !== 'Escape') return;
 
 		switch (event.key) {
 			case 'ArrowRight':
@@ -661,6 +694,14 @@
 			case '0':
 				event.preventDefault();
 				resetZoom();
+				break;
+			case ' ':
+				// A button that has the focus is what the key is for.
+				if (!photo.video || (event.target as HTMLElement).closest('button, a')) return;
+				event.preventDefault();
+				if (!filmEl) play();
+				else if (filmEl.paused) void filmEl.play().catch(() => undefined);
+				else filmEl.pause();
 				break;
 			case 'i':
 				showMetadata = !showMetadata;
@@ -720,7 +761,7 @@
 	class="viewer"
 	role="dialog"
 	aria-modal="true"
-	aria-label="{collectionTitle} — photograph {index + 1} of {photos.length}"
+	aria-label="{collectionTitle} — {noun} {index + 1} of {photos.length}"
 	tabindex="-1"
 	onclick={onBackdropClick}
 	bind:this={containerEl}
@@ -796,6 +837,34 @@
 			onerror={() => (loadState = 'error')}
 		/>
 
+		{#if photo.video && loadState === 'ready'}
+			<div class="screen" style:--ratio={photo.width / photo.height}>
+				{#if playing}
+					<!-- There are no captions to offer: nobody has written any. -->
+					<!-- svelte-ignore a11y_media_has_caption -->
+					<video
+						bind:this={filmEl}
+						src={photo.video.src}
+						poster={previewSrc}
+						controls
+						autoplay
+						playsinline
+						onerror={() => {
+							playing = false;
+							loadState = 'error';
+						}}
+					></video>
+				{:else}
+					<button type="button" class="play" onclick={play} aria-label="Play">
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />
+						</svg>
+					</button>
+					<span class="lasts">{lasting(photo.video.duration)}</span>
+				{/if}
+			</div>
+		{/if}
+
 		<!--
 			Progress while the full rendition streams in, for someone zoomed in.
 			
@@ -822,7 +891,7 @@
 		{#if loadState === 'loading'}
 			<!-- Sits behind the image rather than replacing it, so the swap when it
 			     arrives doesn't shift anything. -->
-			<div class="status" role="status" aria-label="Loading photograph">
+			<div class="status" role="status" aria-label="Loading {noun}">
 				<span class="spinner"></span>
 			</div>
 		{:else if loadState === 'error'}
@@ -838,7 +907,7 @@
 					<path d="M12 10v4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
 					<circle cx="12" cy="17.6" r="1.05" fill="currentColor" />
 				</svg>
-				<p>This photograph couldn’t be loaded.</p>
+				<p>This {noun} couldn’t be loaded.</p>
 			</div>
 		{/if}
 	</div>
@@ -893,12 +962,13 @@
 				<button
 					type="button"
 					aria-current={i === index}
-					aria-label="Photograph {i + 1}"
+					aria-label="{p.video ? 'Video' : 'Photograph'} {i + 1}"
 					onclick={() => go(i)}
 					style:background-color={p.dominantColor}
 					style:aspect-ratio="{p.width} / {p.height}"
 				>
 					<img src={p.thumbSrc} alt="" loading="lazy" decoding="async" />
+					{#if p.video}<span class="is-film" aria-hidden="true">▶</span>{/if}
 				</button>
 			{/each}
 		</nav>
@@ -1044,6 +1114,62 @@
 	   to this component by the `.stage img` part of the selector. */
 	.stage img:global(.flying) {
 		transition: none;
+	}
+
+	/*
+	 * Over the poster, and only the size of the picture itself: the player's
+	 * controls belong along the bottom of the film, and a click beside it still
+	 * closes the viewer.
+	 */
+	.screen {
+		position: absolute;
+		inset: 0;
+		container-type: size;
+		display: grid;
+		place-items: center;
+		pointer-events: none;
+	}
+
+	.screen > * {
+		grid-area: 1 / 1;
+	}
+
+	.screen video {
+		width: min(100cqw, 100cqh * var(--ratio));
+		aspect-ratio: var(--ratio);
+		pointer-events: auto;
+	}
+
+	.play {
+		display: grid;
+		place-items: center;
+		width: 4.5rem;
+		height: 4.5rem;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		color: #fff;
+		background: rgb(0 0 0 / 0.55);
+		cursor: pointer;
+		pointer-events: auto;
+	}
+
+	.play:hover {
+		background: rgb(0 0 0 / 0.75);
+	}
+
+	.play svg {
+		width: 2.5rem;
+		height: 2.5rem;
+	}
+
+	.lasts {
+		margin-top: 6.5rem;
+		padding: 0.1rem 0.4rem;
+		font-size: 0.8rem;
+		font-variant-numeric: tabular-nums;
+		color: #fff;
+		background: rgb(0 0 0 / 0.55);
 	}
 
 	/* Centred in the stage, beneath the image so nothing moves on arrival. */
@@ -1233,6 +1359,7 @@
 	}
 
 	.filmstrip button {
+		position: relative;
 		flex: none;
 		/*
 		 * Height is fixed and width follows the photograph, so a portrait frame is
@@ -1257,6 +1384,15 @@
 
 	.filmstrip button[aria-current='true'] {
 		opacity: 1;
+	}
+
+	.is-film {
+		position: absolute;
+		right: 0.2rem;
+		bottom: 0.1rem;
+		font-size: 0.6rem;
+		color: #fff;
+		text-shadow: 0 0 3px #000;
 	}
 
 	.filmstrip img {

@@ -47,6 +47,11 @@ COPY --from=build /app/package.json /app/launcher.js ./
 # Migration SQL is read at startup, so it has to be present at runtime.
 COPY --from=build /app/drizzle ./drizzle
 
+# Plays no part in photographs. It is what makes a video into something every
+# browser can play, and without it videos are refused.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+	&& rm -rf /var/lib/apt/lists/*
+
 # Run unprivileged. The `node` user ships with the base image; /data is chowned
 # so the volume is writable without granting root.
 RUN mkdir -p /data && chown -R node:node /data /app

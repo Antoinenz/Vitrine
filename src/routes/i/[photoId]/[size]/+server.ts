@@ -10,6 +10,7 @@ import { derivativePath } from '$lib/server/storage';
 import { collectionAccess } from '$lib/server/access';
 import { notTrashed } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
+import { mediaCaching } from '$lib/server/http';
 
 /**
  * Serves a generated rendition, e.g. `/i/<photoId>/1280.webp`.
@@ -70,33 +71,8 @@ export const GET: RequestHandler = async ({ params, locals, cookies, request, ur
 		error(404);
 	}
 
-	/**
-	 * Renditions are immutable: the same original encoded the same way, with the
-	 * watermark the URL names, so a given URL's picture never changes. That makes a long, immutable cache safe
-	 * and keeps a large grid from re-requesting on every navigation.
-	 */
 	const etag = `"${row.derivative.id}"`;
-	/**
-	 * A shared cache answers without asking us, so it may only hold what anyone
-	 * may see. Unlisted work is out, and so is a *public* collection with a share
-	 * password: visibility says it is listed, not that it is open.
-	 *
-	 * `s-maxage` keeps even open work on a short lead at the CDN. A visitor's
-	 * browser can keep its copy for ever, since the bytes never change, but a
-	 * photograph that is trashed or made private has to stop being served, and
-	 * the CDN only finds out when it asks again. That costs one 304 an hour.
-	 */
-	const open = row.collection.visibility === 'public' && !row.collection.passwordHash;
-	const lasting = open
-		? 'public, max-age=31536000, s-maxage=3600, immutable'
-		: 'private, max-age=3600';
-	/**
-	 * Not where the address says one watermark and the picture has another, which
-	 * happens to a page that was already open when it changed. Kept under that
-	 * address, it would be wrong for as long as the cache lasts.
-	 */
-	const cacheControl =
-		(url.searchParams.get('m') ?? '') === (row.mark ?? '') ? lasting : 'private, no-cache';
+	const cacheControl = mediaCaching(row.collection, row.mark, url.searchParams.get('m'));
 
 	if (request.headers.get('if-none-match') === etag) {
 		return new Response(null, { status: 304, headers: { etag, 'cache-control': cacheControl } });

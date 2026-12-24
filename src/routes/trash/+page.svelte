@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import { countOf } from '$lib/video';
 	import { entrance } from '$lib/motion/entrance';
 	import type { ActionData, PageData } from './$types';
 
@@ -67,8 +68,7 @@
 				<div class="what">
 					<h2>{collection.title}</h2>
 					<p class="meta">
-						{collection.photoCount}
-						{collection.photoCount === 1 ? 'photograph' : 'photographs'}
+						{countOf(collection.photographs, collection.videos)}
 						<span class="sep">·</span>
 						discarded {discardedOn(collection.deletedAt)}
 						<span class="sep">·</span>
@@ -100,7 +100,7 @@
 {/if}
 
 {#if data.photographs.length > 0}
-	<h2 class="section">Photographs</h2>
+	<h2 class="section">Photographs and videos</h2>
 	<ul class="items">
 		{#each data.photographs as photo (photo.id)}
 			<li>

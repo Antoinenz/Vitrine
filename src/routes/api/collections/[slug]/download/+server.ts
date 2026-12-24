@@ -9,7 +9,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { photos, users } from '$lib/server/db/schema';
-import { originalPath, exists } from '$lib/server/storage';
+import { derivativePath, originalPath, exists } from '$lib/server/storage';
 import { collectionAccess } from '$lib/server/access';
 import { rateLimit, LIMITS } from '$lib/server/rate-limit';
 import { slugify } from '$lib/server/slug';
@@ -82,27 +82,31 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	const seen = new Set<string>();
 	// The artist gets their own work back without the watermark.
 	const mark = isOwner ? null : markFor(collection);
-	const reencode = collection.stripExifOnDownload || !!mark;
-	const entries: { path: string; name: string; date: Date }[] = [];
+	const change = collection.stripExifOnDownload || !!mark;
+	const entries: { path: string; name: string; date: Date; reencode: boolean }[] = [];
 
 	let index = 0;
 	for (const photo of rows) {
-		const path = originalPath(photo.storageKey);
+		// A video that has to be without its metadata, or with a watermark, already
+		// exists: it is the one visitors watch.
+		const film = photo.kind === 'video' && change && !isOwner && photo.videoKey;
+		const path = film ? derivativePath(film) : originalPath(photo.storageKey);
+		const reencode = change && photo.kind === 'photo';
 		// A row whose file has gone missing shouldn't abort the whole archive.
 		if (!(await exists(path))) continue;
 
 		index++;
 		const original = photo.originalName.replace(/[/\\]/g, '_').replace(/^\.+/, '');
 		// Stripped and watermarked photographs are re-encoded as JPEG, whatever they were.
-		const ext =
-			!reencode && original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
+		const own = original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
+		const ext = film ? '.mp4' : reencode ? '.jpg' : own;
 
 		let name = `${base}/${String(index).padStart(pad, '0')}${ext}`;
 		// Defensive: duplicate entry names make some extractors silently drop files.
 		while (seen.has(name)) name = `${base}/${String(index).padStart(pad, '0')}-${seen.size}${ext}`;
 		seen.add(name);
 
-		entries.push({ path, name, date: photo.createdAt });
+		entries.push({ path, name, date: photo.createdAt, reencode });
 	}
 
 	/**
@@ -119,7 +123,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	 * however slowly the visitor was downloading it.
 	 */
 	async function fill() {
-		for (const { path, name, date } of entries) {
+		for (const { path, name, date, reencode } of entries) {
 			if (!reencode) {
 				archive.file(path, { name, date });
 				continue;

@@ -63,6 +63,8 @@ export interface PhotoView {
 	 * social width and for libraries processed before JPEG was guaranteed.
 	 */
 	socialSrc: string;
+	/** The film, when this is a video. Everything else here is then about its poster. */
+	video: { src: string; duration: number } | null;
 	exif: PhotoExif;
 }
 
@@ -247,6 +249,13 @@ export function buildPhotoViews(
 			),
 			zoomSrc: renditionUrl(photo, { width: zoomWidth, format: zoomFormat }),
 			socialSrc: renditionUrl(photo, { width: socialWidth, format: socialFormat }),
+			video:
+				photo.kind === 'video' && photo.videoKey
+					? {
+							src: `/i/${photo.id}/film.mp4${photo.mark ? `?m=${photo.mark}` : ''}`,
+							duration: photo.duration ?? 0
+						}
+					: null,
 			exif: projectExif(photo.exif, collection.metadataFields)
 		};
 	});

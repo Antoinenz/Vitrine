@@ -57,6 +57,13 @@
       "when": 1798121927817,
       "tag": "0008_watermark",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798123636414,
+      "tag": "0009_video",
+      "breakpoints": true
     }
   ]
 }

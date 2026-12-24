@@ -1,6 +1,6 @@
 import { reachable } from '../reachable';
 import { refreshPage } from '../refresh-page';
-import { imageType } from './files';
+import { mediaType } from './files';
 import { afterFailure } from './failure';
 import { forget, holdTab, save, savedFile, takeOver } from './saved';
 
@@ -15,7 +15,7 @@ import { forget, holdTab, save, savedFile, takeOver } from './saved';
  * that owned the queue would abort every transfer in flight. State that outlives
  * the page has to live outside the page.
  *
- * One request per file, not a single multipart POST. That buys real per-file
+ * One request per file, not a single multipart POST, and several for a large one. That buys real per-file
  * progress, a failure that costs one file instead of the batch, and a retry that
  * doesn't re-send everything.
  *
@@ -171,14 +171,14 @@ const refused = new Set<string>();
 /**
  * Accepts files for a collection.
  *
- * Non-images are dropped silently rather than queued and rejected by the server:
+ * What is neither a photograph nor a video is dropped silently rather than queued and rejected by the server:
  * dragging a folder in usually sweeps up a `.DS_Store` or a sidecar file, and
  * showing those as failures would make a clean upload look broken.
  */
 export function enqueue(files: Iterable<File>, slug: string): number {
 	let added = 0;
 	for (const file of files) {
-		const type = imageType(file);
+		const type = mediaType(file);
 		if (!type) continue;
 		add({ id: newId(), file, type, slug }, false);
 		keep(items[items.length - 1]);
@@ -225,24 +225,74 @@ export function carryOn() {
 	pump();
 }
 
-type Answer = { status: number; message?: string };
+type Answer = {
+	status: number;
+	message?: string;
+	/** How much of a file sent in pieces has arrived. */
+	size?: number;
+};
 
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- never shown
 const requests = new Map<string, XMLHttpRequest>();
 
-/** Sends one file, reporting progress. Status 0 is no answer at all. */
-function send(item: UploadItem, file: File): Promise<Answer> {
+/**
+ * The most that goes into one request.
+ *
+ * Anything larger is sent in pieces of this size. A proxy in front of the gallery
+ * usually has a limit of its own, 100 MB at Cloudflare, and a connection that
+ * drops should cost one piece and not a whole video.
+ */
+const PIECE = 32 * 1024 * 1024;
+
+/** Sends one file. Status 0 is no answer at all. */
+async function send(item: UploadItem, file: File): Promise<Answer> {
+	const finish =
+		`/api/collections/${encodeURIComponent(item.slug)}/upload` +
+		`?name=${encodeURIComponent(item.name)}&id=${item.id}`;
+	if (file.size <= PIECE) return request(item, 'POST', finish, file);
+
+	const part = `/api/uploads/${item.id}`;
+	// Some of it may be there from before.
+	let answer = await request(
+		item,
+		'GET',
+		`${part}?type=${encodeURIComponent(item.type)}&of=${file.size}`
+	);
+	while (answer.size !== undefined && answer.size < file.size) {
+		const offset = answer.size;
+		item.progress = offset / file.size;
+		answer = await request(
+			item,
+			'PUT',
+			`${part}?offset=${offset}`,
+			file.slice(offset, offset + PIECE),
+			{ offset, of: file.size }
+		);
+		// It is getting there, however often it has had to stop.
+		if ((answer.size ?? 0) > offset) item.attempts = 0;
+	}
+	if (answer.size === undefined) return answer;
+	return request(item, 'POST', `${finish}&parts=${file.size}`);
+}
+
+/** One request, reporting how far along the file it is. */
+function request(
+	item: UploadItem,
+	method: string,
+	url: string,
+	body?: Blob,
+	{ offset, of }: { offset: number; of: number } = { offset: 0, of: body?.size ?? 0 }
+): Promise<Answer> {
 	return new Promise((resolve) => {
+		// Cancelled between two pieces.
+		if (!items.some((i) => i.id === item.id)) return resolve({ status: 0 });
+
 		const xhr = new XMLHttpRequest();
 		requests.set(item.id, xhr);
 
 		// XHR rather than fetch: fetch still has no upload progress event, and
 		// progress is the entire point of showing this UI.
-		xhr.open(
-			'POST',
-			`/api/collections/${encodeURIComponent(item.slug)}/upload` +
-				`?name=${encodeURIComponent(item.name)}&id=${item.id}`
-		);
+		xhr.open(method, url);
 		xhr.setRequestHeader('content-type', item.type);
 
 		let stalled: ReturnType<typeof setTimeout>;
@@ -254,25 +304,26 @@ function send(item: UploadItem, file: File): Promise<Answer> {
 
 		xhr.upload.addEventListener('progress', (e) => {
 			alive();
-			if (e.lengthComputable) item.progress = e.loaded / e.total;
+			if (of > 0) item.progress = Math.min(1, (offset + e.loaded) / of);
 		});
 
 		// Whichever way it ended. Without an answer the status is 0.
 		xhr.addEventListener('loadend', () => {
 			clearTimeout(stalled);
 			requests.delete(item.id);
-			resolve({ status: xhr.status, message: messageOf(xhr) });
+			resolve({ status: xhr.status, ...said(xhr) });
 		});
 
-		xhr.send(file);
+		xhr.send(body);
 	});
 }
 
-function messageOf(xhr: XMLHttpRequest): string | undefined {
+function said(xhr: XMLHttpRequest): { message?: string; size?: number } {
 	try {
-		return JSON.parse(xhr.responseText).message;
+		const { message, size } = JSON.parse(xhr.responseText);
+		return { message, size };
 	} catch {
-		return undefined;
+		return {};
 	}
 }
 
@@ -390,13 +441,19 @@ export function clearFinished() {
  * computer.
  */
 export async function cancelAll(): Promise<void> {
-	const ids = items.filter((i) => i.status !== 'done').map((i) => i.id);
+	const unsent = items.filter((i) => i.status !== 'done');
+	const ids = unsent.map((i) => i.id);
+	const begun = unsent.filter((i) => i.file.size > PIECE).map((i) => i.id);
 	for (let i = items.length - 1; i >= 0; i--) {
 		if (items[i].status !== 'done') items.splice(i, 1);
 	}
 	hold.stopped = null;
 
 	for (const id of ids) requests.get(id)?.abort();
+	// Nobody is coming back for what there is of these.
+	for (const id of begun) {
+		void fetch(`/api/uploads/${id}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
+	}
 	await saving;
 	await Promise.all(ids.map(forget));
 }

@@ -18,7 +18,7 @@
 		open,
 		collection,
 		owner,
-		photoCount,
+		contents,
 		onClose
 	}: {
 		open: boolean;
@@ -41,7 +41,8 @@
 			hasWatermark: boolean;
 			trashRetentionDays: number;
 		};
-		photoCount: number;
+		/** What is in it, in words. */
+		contents: string;
 		onClose: () => void;
 	} = $props();
 
@@ -249,9 +250,8 @@
 			{#if confirming}
 				<p class="hint">
 					<strong>{collection.title}</strong> and its
-					{photoCount}
-					{photoCount === 1 ? 'photograph' : 'photographs'} will go to the trash. Nothing is deleted until
-					you empty it, or {owner.trashRetentionDays} days pass.
+					{contents} will go to the trash. Nothing is deleted until you empty it, or {owner.trashRetentionDays}
+					days pass.
 				</p>
 				<button type="button" class="ghost" onclick={() => (confirming = false)}>Keep it</button>
 				<button type="submit" class="danger">Move to trash</button>
