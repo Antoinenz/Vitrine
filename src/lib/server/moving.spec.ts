@@ -201,6 +201,22 @@ describe('originals in a bucket', () => {
 		log.mockRestore();
 	});
 
+	it('do not wait behind one that is lost', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const lost = await add('1');
+		const others = [await add('2'), await add('3')];
+		await moveAll('away');
+		kept.delete(`/pictures/my gallery/${lost.key}`);
+
+		await moveAll('back');
+		expect(await where()).toEqual({
+			...{ here: 2, away: 1 },
+			problem: 'The bucket does not have this file'
+		});
+		expect(others.every((photo) => photo.here())).toBe(true);
+		log.mockRestore();
+	});
+
 	it('are not taken away from whoever is reading them', async () => {
 		const photo = await add('1');
 		await m.originals.withOriginal(photo.key, async (path) => {

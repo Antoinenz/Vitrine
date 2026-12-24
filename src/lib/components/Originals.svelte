@@ -21,8 +21,8 @@
 
 {#if problem}
 	<p class="error" role="alert">
-		That stopped part way. {problem}. Nothing is lost: what was moved is where it was going, and the
-		rest is where it was.
+		Not everything could be moved. {problem}. What was moved is where it was going, and the rest is
+		where it was.
 	</p>
 {/if}
 

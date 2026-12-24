@@ -50,6 +50,9 @@ export async function whereOriginalsAre() {
 	};
 }
 
+/** In a row, after which it is the bucket there is something wrong with. */
+const ENOUGH_FAILURES = 3;
+
 /** Starts, instead of whatever was going on, and goes on after the request is answered. */
 export function moveOriginals(direction: Direction): void {
 	if (!bucket || job?.direction === direction) return;
@@ -60,18 +63,22 @@ export function moveOriginals(direction: Direction): void {
 	if (staying) leaving.clear();
 
 	void (async () => {
+		let failures = 0;
 		for (const key of everyKey()) {
 			if (job !== mine) return;
-			await (direction === 'away' ? send(key) : bringBack(key));
+			try {
+				await (direction === 'away' ? send(key) : bringBack(key));
+				failures = 0;
+			} catch (err) {
+				// One that is lost or damaged must not keep the others from moving.
+				console.error(`[vitrine] Could not move ${key}: ${(err as Error).message}`);
+				if (job === mine) problem = (err as Error).message;
+				if (++failures === ENOUGH_FAILURES) return;
+			}
 		}
-	})()
-		.catch((err: Error) => {
-			console.error(`[vitrine] Stopped moving originals: ${err.message}`);
-			if (job === mine) problem = err.message;
-		})
-		.finally(() => {
-			if (job === mine) job = null;
-		});
+	})().finally(() => {
+		if (job === mine) job = null;
+	});
 }
 
 export function stopMoving(): void {
@@ -105,15 +112,17 @@ export function sendSoon(key: string): void {
 
 async function sendLeaving(): Promise<void> {
 	sending = true;
-	try {
-		for (const key of leaving) {
+	for (const key of leaving) {
+		leaving.delete(key);
+		try {
 			await send(key);
-			leaving.delete(key);
+		} catch (err) {
+			console.error(`[vitrine] Keeping new originals here for now: ${(err as Error).message}`);
+			// Behind the others, in case it is this one and not the bucket.
+			if (!staying) leaving.add(key);
+			setTimeout(() => void sendLeaving(), RETRY_MS).unref();
+			return;
 		}
-	} catch (err) {
-		console.error(`[vitrine] Keeping new originals here for now: ${(err as Error).message}`);
-		setTimeout(() => void sendLeaving(), RETRY_MS).unref();
-		return;
 	}
 	sending = false;
 }
