@@ -235,6 +235,7 @@ export async function saveSettings(
 				downloadsEnabled: on('downloadsEnabled'),
 				zipEnabled: on('zipEnabled'),
 				stripExifOnDownload: on('stripExifOnDownload'),
+				watermark: on('watermark'),
 				// Only known fields are stored, so a crafted form cannot add a key that
 				// later slips through the allow-list.
 				metadataFields: METADATA_FIELDS.filter((f) => data.getAll('metadataFields').includes(f)),

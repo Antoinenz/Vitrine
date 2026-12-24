@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
 	import Modal from './Modal.svelte';
 	import { VISIBILITY_OPTIONS } from '$lib/visibility';
 	import type { MetadataField, Visibility } from '$lib/server/db/schema';
@@ -35,6 +36,9 @@
 			metadataFields: MetadataField[];
 			allMetadataFields: readonly MetadataField[];
 			hasPassword: boolean;
+			watermark: boolean;
+			/** Whether there is one to put on anything. */
+			hasWatermark: boolean;
 			trashRetentionDays: number;
 		};
 		photoCount: number;
@@ -187,6 +191,25 @@
 						Remove metadata from what is downloaded
 						<span class="hint">
 							Makes a new high-quality JPEG, so it is no longer the exact file you uploaded.
+						</span>
+					</span>
+				</label>
+			</fieldset>
+
+			<fieldset>
+				<legend>Watermark</legend>
+				<label class="choice">
+					<input type="checkbox" name="watermark" checked={owner.watermark} />
+					<span>
+						Put your watermark on these photographs
+						<span class="hint">
+							{#if owner.hasWatermark}
+								On what visitors download too, which makes a new high-quality JPEG. The originals
+								are not changed.
+							{:else}
+								You have not made one yet. That is done in the
+								<a href="{resolve('/settings')}#watermark">site settings</a>.
+							{/if}
 						</span>
 					</span>
 				</label>

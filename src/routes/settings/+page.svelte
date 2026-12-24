@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import WatermarkForm from '$lib/components/WatermarkForm.svelte';
+	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import { linkRows } from '$lib/link-rows.svelte';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import type { ActionData, PageData } from './$types';
@@ -9,6 +11,8 @@
 
 	/** Starts again after a save, with blank rows dropped and URLs normalised. */
 	const footerLinks = linkRows(() => data.profile.footerLinks);
+
+	refreshWhile(() => data.marking > 0);
 
 	/** Which legal page is expanded. Only one at a time; they are long. */
 	let openPage = $state<string | null>(null);
@@ -38,11 +42,39 @@
 	<header class="head">
 		<h1>Site settings</h1>
 		<p class="lede">
-			The footer, and the pages it links to. Your name, portrait and collection order are edited on <a
-				href={resolve('/')}>your gallery</a
-			>.
+			The watermark, the footer and the pages it links to. Your name, portrait and collection order
+			are edited on <a href={resolve('/')}>your gallery</a>.
 		</p>
 	</header>
+
+	<section id="watermark">
+		<h2>Watermark</h2>
+		<p class="hint">
+			Each collection’s own settings say whether its photographs carry this.
+			{#if data.watermarked > 0}
+				{data.watermarked === 1 ? 'One does' : `${data.watermarked} do`} now.
+			{:else}
+				None does yet.
+			{/if}
+			Your originals are never changed.
+		</p>
+
+		{#if form?.scope === 'watermark' && form.message}
+			<p class="error" role="alert">{form.message}</p>
+		{:else if data.marking > 0}
+			<p class="ok" role="status">
+				Updating {data.marking}
+				{data.marking === 1 ? 'photograph' : 'photographs'}…
+			</p>
+		{:else if form?.scope === 'watermark' && form.saved}
+			<p class="ok" role="status">Saved.</p>
+		{/if}
+
+		<WatermarkForm
+			watermark={data.watermark}
+			suggestion={data.profile.displayName ? `© ${data.profile.displayName}` : ''}
+		/>
+	</section>
 
 	<section>
 		<h2>Footer</h2>
@@ -246,6 +278,10 @@
 		grid-template-columns: 1fr 1.6fr auto;
 		gap: 0.4rem;
 		margin-bottom: 0.4rem;
+	}
+
+	#watermark > .hint {
+		margin: -0.5rem 0 1rem;
 	}
 
 	.hint {
