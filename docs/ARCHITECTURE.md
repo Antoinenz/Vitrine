@@ -79,6 +79,20 @@ A trashed row still counts as a reference to its stored file. Originals are
 content-addressed and shared between collections, so unlinking one while a
 trashed row still needs it would leave nothing to restore.
 
+## An update is somebody else's job
+
+A server cannot replace itself. Something has to be there while it is not, to notice that the new version does not work and to put the old one back. So `launcher.js` starts the server as a child and stays: it changes one version for another, waits for the front page to answer, and undoes the change if it does not.
+
+The server does everything that can be done while it is still running. It downloads the release, checks the signature and the sum, unpacks it, and only then asks the launcher to change over.
+
+New versions go in `DATA_DIR/versions`, not on top of what was installed. `DATA_DIR` is the one place every install can write to and keeps, whether it is a volume in Docker or the only writable directory of a locked-down service. It also means an update never has to be undone file by file.
+
+The database is copied while neither version has it open, because migrations only run forward and the old version should get back the one it knew. Which change is under way is written down before it starts, so a power cut in the middle is undone at the next start.
+
+Releases are signed with an Ed25519 key that is not on the machine they are downloaded from. A sum from the same place as the file proves only that it arrived whole.
+
+The launcher is the one part an update does not replace, which is why it is small and uses nothing but Node.
+
 ## Metadata is an allow-list
 
 A field is published only by being named, so adding a newly extracted EXIF tag can't leak it by default. Location is withheld unless deliberately enabled.

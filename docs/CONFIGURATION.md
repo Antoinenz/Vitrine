@@ -33,7 +33,7 @@ Once your account exists, `ADMIN_EMAIL` and `ADMIN_PASSWORD` do nothing. Leaving
 | `DATA_DIR`     | `./data`     | Database, original uploads and generated renditions. Your whole backup surface. |
 | `DATABASE_URL` | `vitrine.db` | A relative path resolves inside `DATA_DIR`. Absolute paths are used as given.   |
 
-`DATA_DIR` holds three things: `vitrine.db`, `originals/` (your uploads, untouched) and `derivatives/` (the resized, re-encoded versions actually served). There is no external service and no second datastore.
+`DATA_DIR` holds three things that are yours: `vitrine.db`, `originals/` (your uploads, untouched) and `derivatives/` (the resized, re-encoded versions actually served). Once you have updated from the settings page it also holds `versions/` and `backups/`; see [upgrading](#upgrading). There is no external service and no second datastore.
 
 ## Uploads
 
@@ -153,18 +153,39 @@ volumes:
 
 Then a backup is just `tar czf backup.tar.gz data/`, and you can drop the `volumes:` block at the bottom of the file.
 
-Copying while the container runs usually works but can catch the database mid-write; stopping first is a few seconds well spent. If you only have room for one thing, keep `vitrine.db` and `originals/` — `derivatives/` regenerates itself from the originals.
+Copying while the container runs usually works but can catch the database mid-write; stopping first is a few seconds well spent. If you only have room for one thing, keep `vitrine.db` and `originals/` — `derivatives/` regenerates itself from the originals, and `versions/` can be downloaded again.
 
 ## Upgrading
 
-Pull the new image and restart. Migrations apply automatically at startup.
+### From the gallery
+
+**Site settings → Updates** says which version you have and whether there is a newer one. **Update** downloads it, checks that it is genuine, copies the database and restarts into it. The gallery is away for a few seconds. If the new version does not start, or does not answer, the old one comes back by itself with the database as it was, and the page says what went wrong.
+
+This works in Docker and on an ordinary Linux server (x86-64 or ARM64, with glibc), as long as the server was started with `launcher.js`. The Docker image does that. To run it yourself:
 
 ```sh
-docker compose pull
-docker compose up -d
+node launcher.js
 ```
 
-Take a backup first. Migrations run forward only; there is no down-migration path.
+New versions are kept in `DATA_DIR/versions` and copies of the database, from just before each update, in `DATA_DIR/backups`. What you installed to begin with is never changed. The launcher starts whichever is newer, so pulling a newer version by hand still works. The copies cover the database only: they are for undoing an update, not a replacement for a [backup](#backups).
+
+**Going back to an older version** later on: stop the server, delete `DATA_DIR/versions`, replace `vitrine.db` with the copy from `DATA_DIR/backups/before-<version>` (deleting `vitrine.db-wal` and `vitrine.db-shm`), and start it again. Anything you changed in between is lost.
+
+The gallery asks GitHub what the newest version is only while you have the site settings open, at most once an hour. It sends nothing about you or your gallery.
+
+| Variable            | Default                   |                                                                    |
+| ------------------- | ------------------------- | ------------------------------------------------------------------ |
+| `UPDATE_FEED`       | Vitrine's GitHub releases | Where to look. `off` never looks, and hides the button.            |
+| `UPDATE_PUBLIC_KEY` | Vitrine's own             | The Ed25519 key releases are signed with. For a fork with its own. |
+
+### By hand
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Migrations apply automatically at startup and only run forward, so take a backup first.
 
 ## Troubleshooting
 

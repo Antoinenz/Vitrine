@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
+	import Updates from '$lib/components/Updates.svelte';
 	import WatermarkForm from '$lib/components/WatermarkForm.svelte';
 	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import { linkRows } from '$lib/link-rows.svelte';
@@ -198,6 +199,11 @@
 				{/if}
 			</div>
 		{/each}
+	</section>
+
+	<section id="updates">
+		<h2>Updates</h2>
+		<Updates />
 	</section>
 </div>
 

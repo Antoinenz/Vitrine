@@ -40,7 +40,7 @@ export default defineConfig({
 	globalSetup: './e2e/global-setup.ts',
 
 	webServer: {
-		command: 'npm run build && node build/index.js',
+		command: 'npm run build && node launcher.js',
 		port: 4173,
 		reuseExistingServer: false,
 		/**
@@ -60,6 +60,8 @@ export default defineConfig({
 			// WebP alone keeps seeding fast; AVIF encoding would dominate the run
 			// without testing anything the transition cares about.
 			IMAGE_FORMATS: 'webp',
+			// Tests ask nobody outside this machine anything.
+			UPDATE_FEED: 'off',
 			WORKER_CONCURRENCY: '4'
 		}
 	}

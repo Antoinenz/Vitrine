@@ -1,0 +1,82 @@
+name: Release
+
+# A tag makes a release that every gallery can update itself to. A pull request
+# that touches how that works goes through all of it except the publishing.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - launcher.js
+      - package-lock.json
+      - scripts/bundle.sh
+      - scripts/try-update.mjs
+      - src/lib/server/updates.ts
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      matrix:
+        # One of each kind of machine, because the image library is not the same file.
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: npm run build
+      - run: npm prune --omit=dev
+      - run: scripts/bundle.sh
+      - name: Update a running gallery to it
+        run: node scripts/try-update.mjs vitrine-*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: vitrine-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: bundle
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - name: Sign
+        env:
+          VITRINE_SIGNING_KEY: ${{ secrets.VITRINE_SIGNING_KEY }}
+        run: |
+          cd release
+          sha256sum vitrine-*.tar.gz > SHA256SUMS
+          umask 077
+          printf '%s\n' "$VITRINE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in SHA256SUMS -out raw.sig
+          rm "$RUNNER_TEMP/key.pem"
+
+          # With the key that galleries have, not the one it was signed with. A
+          # release they would all refuse must not get as far as being offered.
+          grep -oE 'MCowBQYDK2VwAyEA[A-Za-z0-9+/=]+' ../src/lib/server/config.ts | base64 -d > public.der
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey public.der -in SHA256SUMS -sigfile raw.sig
+          base64 -w0 raw.sig > SHA256SUMS.sig
+          rm raw.sig public.der
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v heading="## $version" 'index($0, heading) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --title "Vitrine $version" --notes-file notes.md

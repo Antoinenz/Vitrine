@@ -44,7 +44,7 @@ npm ci --no-audit --no-fund >&2
 case $MODE in
 	build)
 		npm run build >&2
-		tar -c build drizzle package.json package-lock.json
+		tar -c build drizzle launcher.js package.json package-lock.json
 		;;
 	test)
 		# The browser first: the unit suite has a browser project of its own.
