@@ -27,10 +27,10 @@ measured, not guessed.
       motion is damped (half by default, tunable). **Next on this: tune it.**
       Export the values that feel right and they become the shipped defaults.
 
-- [ ] **Properties, folded in.** The context menu's "Properties" still opens
-      the old `/admin/collections/[id]` page. Description, address, password,
-      metadata fields and download settings should move into the gallery, and
-      the route go. Needs a design conversation first.
+- [x] ~~**Properties, folded in.**~~ Everything the old
+      `/admin/collections/[id]` page did is on the collection itself: a Settings
+      dialog, Reorder, a right-click menu on each photograph, and a list of what
+      could not be processed. The old address leads to the new one
 
 - [x] ~~**Uploading needs failure handling.**~~ An upload now survives a reload,
       a closed tab, a dropped connection, a server restart, an expired session
@@ -100,8 +100,8 @@ were wrong.
 
 - [x] ~~A dropped connection, a full disk or a reload lost the rest of an
       upload.~~ Waiting files are kept in the browser and carried on with. A file
-      `sharp` cannot decode is counted on the collection's page and explained in
-      the workbench
+      `sharp` cannot decode is counted on the collection's page and explained
+      there
 - [ ] A single file starts again from its first byte. Sending it in pieces would
       matter for very large scans on a poor connection, and would also get past a
       proxy's limit on one request, which is 100 MB on Cloudflare's free plan
@@ -110,8 +110,6 @@ were wrong.
 - [x] ~~HEIC was refused.~~ Decoded with libheif, compiled to WebAssembly, one
       photograph at a time. The original is kept as it is, so a visitor who
       downloads it gets a HEIC unless the collection strips metadata
-- [ ] Collection and photo management is thin and awkward in places — being
-      replaced wholesale, see [design/admin-ui.md](design/admin-ui.md)
 - [x] ~~No interface for reordering collections.~~ Drag to reorder, from the
       context menu. The first drag seeds every sort key from the order on screen
       before switching the gallery to custom order

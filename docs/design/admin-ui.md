@@ -3,7 +3,7 @@
 The management surface a photographer sees when signed in. Should feel like a
 file manager: familiar, direct, and safe to poke at.
 
-Status: **planned, not started.** Decisions below are settled; the staging is
+Status: **done.** Decisions below are settled; the staging is
 what to argue with.
 
 ## The shape of it
@@ -90,8 +90,22 @@ The trap: collections sort by capture date unless the profile's
 today. So the first drag **switches the gallery to custom order automatically**
 and says so, with an undo. Dragging must do what it appears to do.
 
-**Properties** reuses the existing dialog for now. Revisiting what belongs in it
-is a separate job, once there is something to react to.
+**Settings** opens on the collection's own page, in a dialog, and holds
+everything that is not about one photograph. It was going to be called
+Properties. The choices made in it:
+
+- One form and one Save, the share password included. A password with a button
+  to itself is easy to type and then lose by pressing the other one.
+- The share password is shown as it is typed. It is made up to be passed on, and
+  hiding it only means sending somebody a typing mistake.
+- Saving closes the dialog, because the page behind it is the result. Closing it
+  any other way throws away what was typed.
+
+What concerned single photographs did not go in there. Captions are on the
+photograph's right-click menu and the selection ribbon, reordering is a mode on
+the grid like the one on the artist page, and photographs that could not be
+processed, which have no picture to right-click, are listed behind the count in
+the header.
 
 **Motion in management.** Cursor-driven motion is damped while signed in — the
 tilt and the magnet are presentation, and they are in the way when the job is

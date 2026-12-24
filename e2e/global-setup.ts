@@ -109,26 +109,8 @@ export default async function globalSetup() {
 		throw new Error(`Seeding failed: /c/${slug} answered ${check.status()} after creating it.`);
 	}
 
-	/**
-	 * The collection id, scraped from the owner's link to the photo workbench.
-	 *
-	 * Everything else here is addressed by slug, but the workbench is the last
-	 * piece of the old panel and is still addressed by id — an id that now
-	 * appears nowhere else, since creating redirects to the slug. When the
-	 * collection editor moves inline, this and the `?/settings` post below both
-	 * become slug-addressed and this scrape goes away.
-	 */
-	const collectionPage = await (await ctx.get(`/c/${slug}`)).text();
-	const collectionId = /\/admin\/collections\/([0-9a-f-]{36})/.exec(collectionPage)?.[1];
-	if (!collectionId) {
-		throw new Error('Seeding failed: no workbench link on the collection page');
-	}
-
 	for (let i = 0; i < SIZES.length; i++) {
 		const body = await photo(...SIZES[i]);
-		// Slug-addressed, so seeding no longer needs the collection id — but the
-		// slug is only set by the `settings` post below, so this still runs against
-		// the auto-generated one.
 		const res = await ctx.post(`/api/collections/${slug}/upload?name=p${i}.jpg`, {
 			headers: { 'content-type': 'image/jpeg' },
 			data: body
@@ -157,7 +139,7 @@ export default async function globalSetup() {
 		settings.append('metadataFields', field);
 	}
 
-	await ctx.post(`/admin/collections/${collectionId}?/settings`, {
+	await ctx.post(`/c/${slug}?/settings`, {
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		data: settings.toString(),
 		maxRedirects: 0

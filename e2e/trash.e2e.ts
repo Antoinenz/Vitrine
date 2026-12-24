@@ -58,9 +58,9 @@ test('a discarded collection leaves the gallery and comes back intact', async ({
 	await expect(page.getByRole('button', { name: 'Rename Bin Test' })).toBeVisible();
 
 	// Reached the way the artist reaches it: from the collection's own page.
-	// There is no /admin/collections index, only the per-collection route.
 	await page.goto('/c/bin-test');
-	await page.getByRole('link', { name: /manage photos/i }).click();
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('button', { name: 'Settings', exact: true }).click();
 	await page.getByRole('button', { name: /move this collection to the trash/i }).click();
 	await page.getByRole('button', { name: /^move to trash$/i }).click();
 
@@ -109,13 +109,14 @@ test('a trashed collection stops serving its photographs', async ({ page }) => {
 
 	// The seeded collection, which actually has processed photographs in it.
 	await page.goto('/c/sierra');
+	await page.waitForLoadState('networkidle');
 	const photoId = await page.locator('[data-photo]').first().getAttribute('data-photo');
 	expect(photoId).toBeTruthy();
 
 	const rendition = `/i/${photoId}/320.webp`;
 	expect((await page.request.get(rendition)).status()).toBe(200);
 
-	await page.getByRole('link', { name: /manage photos/i }).click();
+	await page.getByRole('button', { name: 'Settings', exact: true }).click();
 	await page.getByRole('button', { name: /move this collection to the trash/i }).click();
 	await page.getByRole('button', { name: /^move to trash$/i }).click();
 
@@ -134,7 +135,7 @@ test('a trashed collection stops serving its photographs', async ({ page }) => {
 /**
  * Deleting a photograph is discarding it, not destroying it.
  *
- * The workbench used to unlink the original from disk the moment the button was
+ * It used to unlink the original from disk the moment the button was
  * pressed. Everything discarded in this gallery now goes to the trash first, so
  * this asserts the whole loop — gone from the collection, gone from the URLs,
  * still recoverable.
@@ -149,6 +150,7 @@ test('a deleted photograph goes to the trash and comes back', async ({ page }) =
 	await field.press('Enter');
 
 	await page.goto('/c/photo-bin');
+	await page.waitForLoadState('networkidle');
 	await page.locator('input[type=file]').setInputFiles({
 		name: 'binned.jpg',
 		mimeType: 'image/jpeg',
@@ -175,12 +177,10 @@ test('a deleted photograph goes to the trash and comes back', async ({ page }) =
 
 	const photoId = await page.locator('[data-photo]').first().getAttribute('data-photo');
 
-	await page.getByRole('link', { name: /manage photos/i }).click();
-	page.once('dialog', (d) => d.accept());
-	await page
-		.getByRole('button', { name: /^delete$/i })
-		.first()
-		.click();
+	await page.waitForLoadState('networkidle');
+	await page.locator('[data-photo]').first().click({ button: 'right' });
+	await page.getByRole('button', { name: 'Move to trash' }).click();
+	await expect(page.locator('[data-photo]')).toHaveCount(0);
 
 	// Gone from the collection, and from the addresses that served it.
 	await page.goto('/c/photo-bin');
