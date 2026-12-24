@@ -39,7 +39,7 @@ if [ "${BUILD_HOST:-}" = local ]; then
 	# shellcheck disable=SC1091
 	. "$NVM_DIR/nvm.sh" && nvm use >/dev/null
 	npm run build >/dev/null
-	tar -cf "$BUNDLE" build drizzle package.json package-lock.json
+	tar -cf "$BUNDLE" build drizzle launcher.js package.json package-lock.json
 else
 	# The default: on the build host, from the pushed commit. See remote.sh.
 	scripts/remote.sh build > "$BUNDLE"
@@ -62,9 +62,11 @@ cd $APP
 S=/tmp/vitrine-stage
 as() { runuser -u vitrine -- "\$@"; }
 
+# The launcher reads the version from it, and starts whichever is newest.
+as cp \$S/package.json \$S/launcher.js .
 if ! cmp -s \$S/package-lock.json package-lock.json; then
 	echo "Lockfile changed; reinstalling production dependencies…"
-	as cp \$S/package.json \$S/package-lock.json .
+	as cp \$S/package-lock.json .
 	as env PATH=/opt/node-24/bin:\$PATH npm ci --omit=dev --no-audit --no-fund >/dev/null
 fi
 
