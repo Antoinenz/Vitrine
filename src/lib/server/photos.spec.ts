@@ -78,6 +78,7 @@ function assertUrlsExist(urls: string[], available: [number, string][]) {
 function urlsOf(view: ReturnType<typeof buildPhotoViews>[number]): string[] {
 	return [
 		view.src,
+		view.previewSrc,
 		view.zoomSrc,
 		view.socialSrc,
 		...view.sources.flatMap((s) => s.srcset.split(', ').map((entry) => entry.split(' ')[0]))
@@ -129,6 +130,25 @@ describe('toPhotoViews URLs', () => {
 		expect(v.zoomSrc).toBe('/i/p4/3840.avif');
 		// Preview scrapers get JPEG, at a width that exists.
 		expect(v.socialSrc).toBe('/i/p4/1280.jpeg');
+	});
+
+	it('opens the viewer on something small, and then the largest there is', () => {
+		const production = view('p6', [
+			[320, 'webp'],
+			[1280, 'webp'],
+			[3840, 'webp'],
+			[1280, 'jpeg']
+		]);
+		expect(production.previewSrc).toBe('/i/p6/1280.webp');
+		expect(production.zoomSrc).toBe('/i/p6/3840.webp');
+
+		// JPEG at every width, where `src` is the largest of them.
+		const everyJpeg = view('p7', [
+			[640, 'jpeg'],
+			[3840, 'jpeg']
+		]);
+		expect(everyJpeg.src).toBe('/i/p7/3840.jpeg');
+		expect(everyJpeg.previewSrc).toBe('/i/p7/640.jpeg');
 	});
 
 	it('handles a single small rendition', () => {

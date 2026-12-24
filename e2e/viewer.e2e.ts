@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { jpeg, makeCollection, signIn, upload } from './helpers';
 
 /**
@@ -174,25 +174,69 @@ test('the details panel opens and closes', async ({ page }) => {
 	await expect(page.locator(`${VIEWER} dl`)).toHaveCount(0);
 });
 
-test('zooming keeps the photograph on screen while the sharper file loads', async ({ page }) => {
+/** The largest rendition of the first seeded photograph. */
+const FULL = /\/i\/[^/]+\/2048\.webp$/;
+
+/** Holds the full rendition back, or it arrives too fast to see what came before. */
+async function slowFull(page: Page, ms: number) {
+	const asked: string[] = [];
+	await page.route(FULL, async (route) => {
+		asked.push(route.request().url());
+		await new Promise((r) => setTimeout(r, ms));
+		await route.continue().catch(() => undefined);
+	});
+	return asked;
+}
+
+test('an open photograph sharpens by itself, without going away first', async ({ page }) => {
+	const asked = await slowFull(page, 1500);
 	await page.goto('/c/sierra');
 	await expect(page.locator('[data-photo]').first()).toHaveCSS('opacity', '1');
 	await page.locator('[data-photo] a').first().click();
 
 	const img = page.locator(`${VIEWER} img`).first();
 	await expect(img).toBeVisible();
-	const before = await img.getAttribute('src');
+	await expect(img).toHaveAttribute('src', /\/1280\.webp$/);
 
-	/**
-	 * Slow every rendition request from here on. The zoom source is the only
-	 * image the page still wants, and without this delay it arrives from cache
-	 * fast enough that the regression would hide behind a passing test.
-	 */
-	await page.route('**/i/**', async (route) => {
-		await new Promise((r) => setTimeout(r, 1500));
-		await route.continue();
-	});
+	// Being fetched, with the preview still there and nothing drawn over it.
+	await expect.poll(() => asked.length).toBeGreaterThan(0);
+	await expect(img).toBeVisible();
+	await expect(img).toHaveAttribute('src', /\/1280\.webp$/);
+	await page.waitForTimeout(700);
+	await expect(page.locator('.zoom-progress')).toHaveCount(0);
 
+	await expect(img).toHaveAttribute('src', FULL, { timeout: 10_000 });
+	await expect(img).toBeVisible();
+	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2048);
+
+	// Zooming in and out again keeps it. There is nothing left to load.
+	await img.dblclick();
+	await img.dblclick();
+	await expect(img).toHaveAttribute('src', FULL);
+});
+
+test('a photograph passed on the way to another is not loaded in full', async ({ page }) => {
+	const asked = await slowFull(page, 0);
+	await page.goto('/c/sierra');
+	await expect(page.locator('[data-photo]').first()).toHaveCSS('opacity', '1');
+	await page.locator('[data-photo] a').nth(1).click();
+	await expect(page.locator(VIEWER)).toContainText('2 / 6');
+
+	await page.keyboard.press('ArrowLeft');
+	await page.keyboard.press('ArrowRight');
+	await expect(page.locator(VIEWER)).toContainText('2 / 6');
+	await page.waitForTimeout(1000);
+	expect(asked).toEqual([]);
+});
+
+test('zooming keeps the photograph on screen while the sharper file loads', async ({ page }) => {
+	await slowFull(page, 1500);
+	await page.goto('/c/sierra');
+	await expect(page.locator('[data-photo]').first()).toHaveCSS('opacity', '1');
+	await page.locator('[data-photo] a').first().click();
+
+	const img = page.locator(`${VIEWER} img`).first();
+	await expect(img).toBeVisible();
 	await img.dblclick();
 
 	/**
@@ -202,10 +246,10 @@ test('zooming keeps the photograph on screen while the sharper file loads', asyn
 	 * stay on screen, showing the rendition it already had.
 	 */
 	await expect(img).toBeVisible();
-	expect(await img.getAttribute('src')).toBe(before);
+	expect(await img.getAttribute('src')).toMatch(/\/1280\.webp$/);
 
 	// And it does eventually sharpen, rather than being stuck on the preview.
-	await expect(img).not.toHaveAttribute('src', before ?? '');
+	await expect(img).toHaveAttribute('src', FULL, { timeout: 10_000 });
 	await expect(img).toBeVisible();
 });
 
@@ -272,18 +316,14 @@ test('the filmstrip keeps the selection centred and respects each frame shape', 
 });
 
 test('a progress dial reports the zoom rendition arriving', async ({ page }) => {
+	// Slowed, or the rendition arrives before the dial can be observed at all.
+	await slowFull(page, 2500);
 	await page.goto('/c/sierra');
 	await expect(page.locator('[data-photo]').first()).toHaveCSS('opacity', '1');
 	await page.locator('[data-photo] a').first().click();
 
 	const img = page.locator(`${VIEWER} img`).first();
 	await expect(img).toBeVisible();
-
-	// Slowed, or the rendition arrives before the dial can be observed at all.
-	await page.route('**/i/**', async (route) => {
-		await new Promise((r) => setTimeout(r, 1200));
-		await route.continue();
-	});
 
 	await img.dblclick();
 

@@ -4,6 +4,8 @@
 	import { gsap, prefersReducedMotion, MOTION } from '$lib/motion/gsap';
 	import { detailPanel } from '$lib/motion/entrance';
 	import { playPhotoOpen } from '$lib/motion/photo-open';
+	import { motion } from '$lib/motion/live.svelte';
+	import { browser } from '$app/environment';
 	import type { PhotoView } from '$lib/server/photos';
 
 	/**
@@ -46,17 +48,6 @@
 	let dragStart = { x: 0, y: 0, panX: 0, panY: 0 };
 
 	const zoomed = $derived(zoom > 1.001);
-
-	/**
-	 * The full-resolution rendition is only requested once someone actually zooms
-	 * in. A casual viewer scrolling through a collection never downloads a 4K
-	 * file they can't distinguish from the one already on screen.
-	 *
-	 * Both URLs come from the server, which builds them from the renditions that
-	 * actually exist. Assembling one here from a width and a guessed extension is
-	 * how the viewer ended up requesting a file that had never been generated.
-	 */
-	const fullSrc = $derived(zoomed ? photo.zoomSrc : photo.src);
 
 	function resetZoom() {
 		zoom = 1;
@@ -136,23 +127,27 @@
 	 * Whether the photograph currently on screen has decoded, failed, or is
 	 * still arriving.
 	 *
-	 * Keyed by the URL rather than the index, so switching between the preview
-	 * and the zoomed rendition is also covered — and so a cached image that
-	 * completes before the handler attaches doesn't leave a spinner running
-	 * forever.
+	 * About the preview only. The full rendition replaces it once it is decoded,
+	 * so by then there is always a photograph to look at.
 	 */
 	let loadState = $state<'loading' | 'ready' | 'error'>('loading');
 
+	/*
+	 * Read out of `photo` one by one, because a refresh replaces the object. The
+	 * strings come back the same, so nothing that depends on them starts again.
+	 */
+	const photoId = $derived(photo.id);
+	const previewSrc = $derived(photo.previewSrc);
+	const zoomSrc = $derived(photo.zoomSrc);
+
 	/**
-	 * The source actually on screen, which is not always the one wanted.
+	 * The source actually on screen: the preview, until the full rendition of the
+	 * same photograph has arrived.
 	 *
-	 * Zooming swaps `fullSrc` to a much larger rendition of the *same*
-	 * photograph. Binding the element straight to `fullSrc` meant the image was
-	 * hidden and a spinner shown while those bytes arrived — so the photograph
-	 * vanished at the exact moment the visitor leaned in to look at it, then
-	 * reappeared. Now the picture already on screen stays, scaled and soft, and
-	 * is replaced only once the sharper file is decoded and can be swapped in the
-	 * same frame.
+	 * Pointing the element straight at the large file would hide the photograph
+	 * behind a spinner while those bytes came in. This way it is there at once, a
+	 * little soft on a large screen, and is replaced only when the sharp one can
+	 * be swapped in within a single frame.
 	 *
 	 * Seeded with the real source rather than left empty, and `untrack` says so
 	 * deliberately: effects don't run on the server, so an empty initial value
@@ -160,7 +155,7 @@
 	 * for a cold-opened `/c/[slug]/[photoId]` link, which is the one case where
 	 * the markup has to carry the photograph on its own.
 	 */
-	let displaySrc = $state(untrack(() => photo.src));
+	let displaySrc = $state(untrack(() => photo.previewSrc));
 
 	/**
 	 * Which photograph `displaySrc` belongs to. A plain `let`, not `$state`: the
@@ -169,17 +164,48 @@
 	let shownId = untrack(() => photo.id);
 
 	/**
-	 * How much of the zoom rendition has arrived, 0–1, or null when nothing is
+	 * Whether the visitor has stayed on this photograph, rather than passing
+	 * through on the way to another. Racing along a collection with the arrow key
+	 * held down should not download the largest file of everything it passes, and
+	 * a decode that size should not land on top of the opening flight.
+	 */
+	let settled = $state(false);
+
+	/** Someone who asked their browser to spare their data gets it on zooming. */
+	const savesData =
+		browser &&
+		(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ===
+			true;
+
+	const wantsFull = $derived(loadState === 'ready' && (zoomed || (settled && !savesData)));
+
+	/**
+	 * How much of the full rendition has arrived, 0–1, or null when nothing is
 	 * being fetched. Drives the dial over the photograph.
 	 */
 	let zoomProgress = $state<number | null>(null);
 
 	/**
-	 * Whether the wait has gone on long enough to be worth reporting. See the
-	 * timer below.
+	 * Whether to show how far along it is.
+	 *
+	 * Only to someone who has zoomed in, and is waiting for it. The rest of the
+	 * time it arrives behind a photograph that already looks right, and a dial on
+	 * every one of them would be announcing something nobody asked about.
+	 *
+	 * Held back briefly even then. Flashing it for one frame reads as a glitch.
 	 */
+	const awaited = $derived(zoomed && zoomProgress !== null && zoomProgress < 1);
 	let zoomIndicatorDue = $state(false);
 	const ZOOM_INDICATOR_DELAY_MS = 500;
+
+	$effect(() => {
+		if (!awaited) return;
+		const timer = setTimeout(() => (zoomIndicatorDue = true), ZOOM_INDICATOR_DELAY_MS);
+		return () => {
+			clearTimeout(timer);
+			zoomIndicatorDue = false;
+		};
+	});
 
 	/**
 	 * Where the dial sits, in pixels from the stage's bottom-right corner.
@@ -228,61 +254,38 @@
 		return () => window.removeEventListener('resize', measureDial);
 	});
 
-	/** The blob URL currently on screen, if any, so it can be revoked. */
-	let zoomObjectUrl: string | null = null;
+	/** A different photograph. Nothing on screen is worth keeping, so swap and wait. */
+	$effect(() => {
+		const id = photoId;
+		const preview = previewSrc;
+		if (id === shownId) return;
 
-	function releaseZoomUrl() {
-		if (zoomObjectUrl) {
-			URL.revokeObjectURL(zoomObjectUrl);
-			zoomObjectUrl = null;
+		shownId = id;
+		zoomProgress = null;
+		displaySrc = preview;
+		loadState = 'loading';
+		// A cached image can already be complete by the time this runs, in which
+		// case no load event will ever fire.
+		if (imageEl?.complete && imageEl.currentSrc.endsWith(preview)) {
+			loadState = imageEl.naturalWidth > 0 ? 'ready' : 'error';
 		}
-	}
-
-	$effect(() => releaseZoomUrl);
+	});
 
 	$effect(() => {
-		const wanted = fullSrc;
-		const wantedId = photo.id;
+		void photoId;
+		settled = false;
+		if (loadState !== 'ready') return;
 
-		/**
-		 * A different photograph. There is nothing valid on screen to keep, so the
-		 * spinner is honest here — swap immediately and wait.
-		 */
-		if (wantedId !== shownId) {
-			shownId = wantedId;
-			releaseZoomUrl();
-			zoomProgress = null;
-			zoomIndicatorDue = false;
-			displaySrc = wanted;
-			loadState = 'loading';
-			// A cached image can already be complete by the time this runs, in
-			// which case no load event will ever fire.
-			if (imageEl?.complete && imageEl.currentSrc.endsWith(wanted)) {
-				loadState = imageEl.naturalWidth > 0 ? 'ready' : 'error';
-			}
-			return;
-		}
+		const timer = setTimeout(() => (settled = true), motion.photoOpen * 1000 + 100);
+		return () => clearTimeout(timer);
+	});
 
-		// Same photograph, finer rendition: fetch it out of sight and only then
-		// put it on screen.
-		if (wanted === untrack(() => displaySrc)) return;
+	/** The same photograph, finer: fetched out of sight, and only then shown. */
+	$effect(() => {
+		const wanted = zoomSrc;
+		if (!wantsFull || untrack(() => displaySrc) === wanted) return;
 
-		/**
-		 * Zooming back out needs none of this. The preview is the rendition the
-		 * grid already loaded, so it is in cache and can be shown at once —
-		 * streaming it would put a progress dial over an image that is already
-		 * there.
-		 */
-		if (!zoomed) {
-			zoomProgress = null;
-			zoomIndicatorDue = false;
-			displaySrc = wanted;
-			releaseZoomUrl();
-			return;
-		}
-
-		let cancelled = false;
-		zoomIndicatorDue = false;
+		const abort = new AbortController();
 
 		/**
 		 * Fetched rather than assigned to an Image, so the progress is real.
@@ -294,68 +297,44 @@
 		 */
 		zoomProgress = 0;
 
-		/**
-		 * Held back briefly. A zoom rendition already in cache arrives in a few
-		 * milliseconds, and flashing a dial for one frame on every zoom is worse
-		 * than showing nothing — it reads as a glitch. The indicator is for the
-		 * case where the wait is long enough to wonder whether anything happened.
-		 */
-		const showTimer = setTimeout(() => {
-			if (!cancelled) zoomIndicatorDue = true;
-		}, ZOOM_INDICATOR_DELAY_MS);
-
 		void (async () => {
 			try {
-				const response = await fetch(wanted);
+				const response = await fetch(wanted, { signal: abort.signal });
 				if (!response.ok || !response.body) throw new Error(String(response.status));
 
 				const total = Number(response.headers.get('content-length') ?? 0);
-				// `BlobPart[]`, not `Uint8Array[]`: a Uint8Array may be backed by a
-				// SharedArrayBuffer, which Blob does not accept.
-				const chunks: BlobPart[] = [];
 				let received = 0;
-
 				const reader = response.body.getReader();
 				for (;;) {
 					const { done, value } = await reader.read();
 					if (done) break;
-					if (cancelled) return reader.cancel();
-					chunks.push(value as BlobPart);
 					received += value.length;
 					// Without a content-length there is nothing honest to show, so the
 					// dial stays where it is rather than inventing a position.
 					if (total > 0) zoomProgress = Math.min(1, received / total);
 				}
-				if (cancelled) return;
 
 				/**
-				 * Handed to the browser as a blob so the decode is instant and the swap
-				 * happens in one frame. Pointing `src` at the URL again would be a
-				 * second request — served from cache, but still a gap.
+				 * Out of the browser's cache now, and decoded before it is shown. By its
+				 * real address rather than as a blob, so that saving the photograph or
+				 * copying its link gives something with a name that still works later.
 				 */
-				const url = URL.createObjectURL(new Blob(chunks));
 				const image = new Image();
-				image.src = url;
+				image.src = wanted;
 				await image.decode();
-				if (cancelled) {
-					URL.revokeObjectURL(url);
-					return;
-				}
-				zoomProgress = 1;
-				if (zoomObjectUrl) URL.revokeObjectURL(zoomObjectUrl);
-				zoomObjectUrl = url;
-				displaySrc = url;
+				if (abort.signal.aborted) return;
+				zoomProgress = null;
+				displaySrc = wanted;
 			} catch {
-				// A zoom rendition that fails to load is not worth surfacing: the
-				// visitor keeps the photograph they already had.
-				if (!cancelled) zoomProgress = null;
+				// Not worth surfacing: the visitor keeps the photograph they already
+				// had, and zooming in asks for it again.
+				if (abort.signal.aborted) return;
+				zoomProgress = null;
+				settled = false;
 			}
 		})();
 
-		return () => {
-			cancelled = true;
-			clearTimeout(showTimer);
-		};
+		return () => abort.abort();
 	});
 
 	/** Which way the last step went, so the arrival slides in from the far side. */
@@ -542,7 +521,7 @@
 	 */
 	$effect(() => {
 		for (const i of [index - 1, index + 1]) {
-			if (i >= 0 && i < photos.length) new Image().src = photos[i].src;
+			if (i >= 0 && i < photos.length) new Image().src = photos[i].previewSrc;
 		}
 	});
 
@@ -805,9 +784,9 @@
 	>
 		<img
 			bind:this={imageEl}
+			decoding={displaySrc === previewSrc ? 'async' : 'sync'}
 			src={displaySrc}
 			alt={photo.alt}
-			decoding="async"
 			style:--pan-x="{panX}px"
 			style:--pan-y="{panY}px"
 			style:--zoom={zoom}
@@ -818,15 +797,15 @@
 		/>
 
 		<!--
-			Progress while a zoom rendition streams in.
+			Progress while the full rendition streams in, for someone zoomed in.
 			
-			Bottom left, over the photograph's corner rather than centred on it: the
+			Bottom right, over the photograph's corner rather than centred on it: the
 			point of zooming is to look at the picture, so the indicator must not
 			stand in front of the thing being examined. It reports real bytes — see
 			the fetch above — because a dial that eases to 90% and waits teaches
 			people to ignore dials.
 		-->
-		{#if zoomIndicatorDue && zoomProgress !== null && zoomProgress < 1}
+		{#if zoomIndicatorDue && zoomProgress !== null}
 			<div
 				class="zoom-progress"
 				style:--progress="{Math.round(zoomProgress * 100)}%"
