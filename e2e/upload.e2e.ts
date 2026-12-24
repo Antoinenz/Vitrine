@@ -108,7 +108,7 @@ async function dropFile(page: Page, name: string, base64: string, mimeType = 'im
  * A fresh collection is also private by default, so it cannot alter the
  * anonymous artist page either.
  */
-async function newWorkbench(page: Page, title: string) {
+async function newCollection(page: Page, title: string) {
 	// Created from the artist page, which is the only place it can be done now,
 	// and named in place rather than in a dialog.
 	await page.goto('/');
@@ -117,18 +117,17 @@ async function newWorkbench(page: Page, title: string) {
 	await field.fill(title);
 	await field.press('Enter');
 
-	// Creating no longer navigates, so go to the collection, then the workbench.
+	// Creating no longer navigates, so go to the collection.
 	await page
 		.getByRole('link', { name: new RegExp(title, 'i') })
 		.first()
 		.click();
-	await page.getByRole('link', { name: /manage photos/i }).click();
-	await expect(page.getByRole('button', { name: /upload photos/i })).toBeVisible();
+	await expect(page.getByText('This collection is empty')).toBeVisible();
 }
 
 test('choosing a file uploads it and reports progress', async ({ page }) => {
 	await signIn(page);
-	await newWorkbench(page, 'Chosen Files');
+	await newCollection(page, 'Chosen Files');
 
 	await page.locator('input[type=file]').setInputFiles({
 		name: 'chosen.jpg',
@@ -146,7 +145,7 @@ test('dropping a file anywhere in the window uploads it to the open collection',
 	page
 }) => {
 	await signIn(page);
-	await newWorkbench(page, 'Dropped Files');
+	await newCollection(page, 'Dropped Files');
 
 	const base64 = (await jpeg()).toString('base64');
 	await dropFile(page, 'dropped.jpg', base64);
@@ -164,7 +163,7 @@ test('dropping a file anywhere in the window uploads it to the open collection',
  */
 test('dragging files over the window names where they will land', async ({ page }) => {
 	await signIn(page);
-	await newWorkbench(page, 'Veil Check');
+	await newCollection(page, 'Veil Check');
 
 	await page.evaluate(() => {
 		const dt = new DataTransfer();
@@ -184,7 +183,7 @@ test('dragging files over the window names where they will land', async ({ page 
 
 test('dragging a photo to reorder does not raise the upload veil', async ({ page }) => {
 	await signIn(page);
-	await newWorkbench(page, 'Reorder Guard');
+	await newCollection(page, 'Reorder Guard');
 
 	/**
 	 * The regression this guards: photo reordering drags a `text/plain` payload,
@@ -291,7 +290,7 @@ test('a slow upload does not take the cover from a photograph already there', as
 	slow.end(body.subarray(100));
 	expect(await answered).toBe(201);
 
-	const html = await (await page.request.get(`/admin/collections/${collection.id}`)).text();
+	const html = await (await page.request.get(`/c/${collection.slug}`)).text();
 	expect(/coverPhotoId:"([^"]+)"/.exec(html)?.[1]).toBe(first);
 });
 
@@ -332,7 +331,7 @@ test('refreshing for new photographs leaves an open one on screen', async ({ pag
 test('losing the connection for a moment does not reload the page', async ({ page }) => {
 	await signIn(page);
 	const collection = await makeCollection(page, 'Dropped Line');
-	await page.goto(`/admin/collections/${collection.id}`);
+	await page.goto(`/c/${collection.slug}?settings`);
 	await page.waitForLoadState('networkidle');
 	await page.locator('#description').fill('Not saved yet');
 
@@ -363,33 +362,33 @@ test('a link clicked while photographs are being processed still works', async (
 	await expect(page.getByText('Uploaded', { exact: true })).toBeVisible({ timeout: 15_000 });
 
 	// Slow enough that a refresh is certain to fall due before the page arrives.
-	await page.route('**/admin/collections/**/__data.json*', async (route) => {
+	await page.route(`${BASE}/__data.json*`, async (route) => {
 		await new Promise((done) => setTimeout(done, 5000));
 		await route.continue();
 	});
-	await page.getByRole('link', { name: /manage photos/i }).click();
-	await expect(page).toHaveURL(/\/admin\/collections\//, { timeout: 10_000 });
+	await page.locator('a.back').click();
+	await expect(page).toHaveURL(`${BASE}/`, { timeout: 10_000 });
 });
 
 test('refreshing for new photographs leaves half-typed settings alone', async ({ page }) => {
 	await signIn(page);
 	const collection = await makeCollection(page, 'Half Typed');
-	await page.goto(`/admin/collections/${collection.id}`);
+	await page.goto(`/c/${collection.slug}?settings`);
 	await page.waitForLoadState('networkidle');
 
 	await page.locator('#description').fill('Not saved yet');
 	await page.locator('[name=zipEnabled]').check();
-	await page.locator('#visibility').selectOption('unlisted');
+	await page.locator('[name=visibility][value=unlisted]').check();
 	await page.locator('input[type=file]').setInputFiles({
 		name: 'large.jpg',
 		mimeType: 'image/jpeg',
 		buffer: await makeJpeg(5000, 3500)
 	});
 
-	await expect(page.locator('.grid img')).toHaveCount(1, { timeout: 20_000 });
+	await expect(page.locator('[data-photo]')).toHaveCount(1, { timeout: 20_000 });
 	await expect(page.locator('#description')).toHaveValue('Not saved yet');
 	await expect(page.locator('[name=zipEnabled]')).toBeChecked();
-	await expect(page.locator('#visibility')).toHaveValue('unlisted');
+	await expect(page.locator('[name=visibility][value=unlisted]')).toBeChecked();
 });
 
 test('the same photograph can be sent twice', async ({ page }) => {
@@ -398,7 +397,7 @@ test('the same photograph can be sent twice', async ({ page }) => {
 
 	await signIn(page);
 	const collection = await makeCollection(page, 'Sent Twice');
-	await page.goto(`/admin/collections/${collection.id}`);
+	await page.goto(`/c/${collection.slug}`);
 	await page.waitForLoadState('networkidle');
 
 	// From disk, so that both really are the one file, with the one date.

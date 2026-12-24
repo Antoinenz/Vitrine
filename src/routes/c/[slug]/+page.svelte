@@ -7,21 +7,25 @@
 	import { playIntoGrid, revealGrid, captureGrid } from '$lib/motion/stack-transition';
 	import { eagerOnArrival, markArrived } from '$lib/motion/arrival';
 	import { GRID_SIZES } from '$lib/photo-sizes';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { entrance } from '$lib/motion/entrance';
 	import EmptyState from '$lib/components/EmptyState.svelte';
 	import Uploader from '$lib/components/Uploader.svelte';
+	import CollectionSettings from '$lib/components/CollectionSettings.svelte';
+	import ContextMenu from '$lib/components/ContextMenu.svelte';
+	import FailedPhotos from '$lib/components/FailedPhotos.svelte';
+	import PhotoDialog from '$lib/components/PhotoDialog.svelte';
 	import { setDropTarget } from '$lib/upload/target.svelte';
 	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import { prefersReducedMotion } from '$lib/motion/gsap';
 	import { capturePhotoOrigin, cancelPhotoOrigin } from '$lib/motion/photo-open';
-	import type { PageData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	const processing = $derived(data.unfinished?.pending ?? 0);
-	const failed = $derived(data.unfinished?.failed ?? 0);
+	const processing = $derived(data.owner?.pending ?? 0);
+	const failed = $derived(data.owner?.failed ?? []);
 	refreshWhile(() => processing > 0);
 
 	/**
@@ -57,14 +61,14 @@
 
 		const href = resolve('/c/[slug]/[photoId]', {
 			slug: data.collection.slug,
-			photoId: data.photos[index].id
+			photoId: shown[index].id
 		});
 
 		// Warm the route's data so a later hard refresh or share is instant. If it
 		// fails, fall back to a full navigation rather than showing nothing.
 		const result = await preloadData(href);
 		if (result.type === 'loaded' && result.status === 200) {
-			pushState(href, { photo: { id: data.photos[index].id, index } });
+			pushState(href, { photo: { id: shown[index].id, index } });
 		} else {
 			// A full navigation rebuilds the page, so the captured rectangle belongs
 			// to a grid that no longer exists.
@@ -179,7 +183,7 @@
 	function toggle(index: number, id: string, shiftKey: boolean) {
 		if (shiftKey && anchor >= 0) {
 			const [from, to] = anchor < index ? [anchor, index] : [index, anchor];
-			const range = data.photos.slice(from, to + 1).map((p) => p.id);
+			const range = shown.slice(from, to + 1).map((p) => p.id);
 
 			// Adds to the selection rather than replacing it, so several runs can be
 			// gathered up — and never removes, because a Shift-click that quietly
@@ -213,6 +217,147 @@
 		if (surviving.length !== selected.length) selected = surviving;
 	});
 
+	// ------------------------------------------------------------- settings
+
+	/**
+	 * Opened by the address when it says so, which is how the gallery's menu and
+	 * the old workbench address get here.
+	 *
+	 * After mounting rather than from the start, so that the form is never part of
+	 * the server's page. Svelte forgets what an input holds once it has hydrated
+	 * it, and the next change to anything around it put the saved values back over
+	 * whatever had been typed.
+	 */
+	let editingSettings = $state(false);
+	onMount(() => {
+		editingSettings = data.isOwner && page.url.searchParams.has('settings');
+	});
+
+	function closeSettings() {
+		editingSettings = false;
+		// Or a reload, or the link copied from the address bar, would open it again.
+		if (location.search) {
+			replaceState(resolve('/c/[slug]', { slug: data.collection.slug }), page.state);
+		}
+	}
+
+	let showingFailed = $state(false);
+
+	// ------------------------------------------------------------- one photograph
+
+	type PhotoView = (typeof data.photos)[number];
+
+	let menuFor = $state<PhotoView | null>(null);
+	let menuAt = $state({ x: 0, y: 0 });
+
+	/** Ours, unless the browser's was asked for. See the artist page. */
+	function onPhotoContextMenu(event: MouseEvent, photo: PhotoView) {
+		if (!data.isOwner || reordering || event.shiftKey) return;
+		event.preventDefault();
+		menuFor = photo;
+		menuAt = { x: event.clientX, y: event.clientY };
+	}
+
+	let captioningId = $state<string | null>(null);
+	const captioning = $derived.by(() => {
+		const photo = data.photos.find((p) => p.id === captioningId);
+		const own = photo && data.owner?.photos[photo.id];
+		return own ? { ...own, id: photo.id, caption: photo.caption, thumbSrc: photo.thumbSrc } : null;
+	});
+
+	/**
+	 * Does something to the menu's photograph, having closed the menu.
+	 *
+	 * Handed the id rather than reading it, for the reason on the artist page: what
+	 * the menu is about is gone once it has closed.
+	 */
+	function fromMenu(id: string, action: (id: string) => void) {
+		menuFor = null;
+		action(id);
+	}
+
+	const trashPhoto = (id: string) => submitPhotoAction('?/trashPhotos', { ids: id });
+
+	// ------------------------------------------------------------- reordering
+
+	/**
+	 * A mode, as on the artist page and for the same reason: these are links first,
+	 * and a photograph that slid away whenever a click landed slightly wrong would
+	 * be worse than one more button.
+	 */
+	let reordering = $state(false);
+	let localOrder = $state<string[] | null>(null);
+	let orderBefore: string[] = [];
+	let draggingId = $state<string | null>(null);
+	let reorderForm = $state<HTMLFormElement>();
+	let reorderFields = $state({ id: '', before: '', after: '' });
+
+	/** The photographs, in the order they are being dragged into while they are. */
+	const shown = $derived(
+		localOrder
+			? localOrder
+					.map((id) => data.photos.find((p) => p.id === id))
+					.filter((p): p is PhotoView => !!p)
+			: data.photos
+	);
+
+	function startReordering() {
+		clearSelection();
+		reordering = true;
+	}
+
+	function stopReordering() {
+		reordering = false;
+		draggingId = null;
+	}
+
+	function onDragStart(event: DragEvent, id: string) {
+		if (!reordering) return;
+		draggingId = id;
+		orderBefore = shown.map((p) => p.id);
+		localOrder = orderBefore;
+		// Required for a drag to start at all in Firefox.
+		event.dataTransfer?.setData('text/plain', id);
+		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+	}
+
+	function onDragOver(event: DragEvent, overId: string) {
+		if (!draggingId || !localOrder) return;
+		event.preventDefault();
+		if (draggingId === overId) return;
+
+		const next = localOrder.filter((id) => id !== draggingId);
+		next.splice(localOrder.indexOf(overId), 0, draggingId);
+		localOrder = next;
+	}
+
+	function onDragEnd() {
+		const id = draggingId;
+		draggingId = null;
+		if (id) commitOrder(id);
+	}
+
+	/** One place along, for the keyboard and for fingers, neither of which can drag. */
+	function moveBy(id: string, by: number) {
+		orderBefore = shown.map((p) => p.id);
+		const next = orderBefore.filter((other) => other !== id);
+		next.splice(orderBefore.indexOf(id) + by, 0, id);
+		localOrder = next;
+		commitOrder(id);
+	}
+
+	/** Names the neighbours rather than a position. See the `reorder` action. */
+	function commitOrder(id: string) {
+		if (!localOrder) return;
+		const at = localOrder.indexOf(id);
+		if (at === orderBefore.indexOf(id)) {
+			localOrder = null;
+			return;
+		}
+		reorderFields = { id, before: localOrder[at - 1] ?? '', after: localOrder[at + 1] ?? '' };
+		tick().then(() => reorderForm?.requestSubmit());
+	}
+
 	let photoActionForm = $state<HTMLFormElement>();
 	let photoAction = $state({ action: '', ids: '', photoId: '' });
 
@@ -225,9 +370,8 @@
 		submitPhotoAction('?/trashPhotos', { ids: selected.join(',') });
 	}
 
-	function setCover() {
-		if (selected.length !== 1) return;
-		submitPhotoAction('?/setCover', { photoId: selected[0] });
+	function setCover(photoId: string) {
+		submitPhotoAction('?/setCover', { photoId });
 	}
 
 	/**
@@ -405,18 +549,6 @@
 
 <header class="head" {@attach headEntrance} {@attach headerWatch}>
 	<h1>{c.title}</h1>
-	{#if data.isOwner}
-		<!--
-			The way through to what is left of the old panel: the photo workbench,
-			where photographs are reordered, captioned and given a cover. That moves
-			inline next; until it does, this is how the artist reaches it — and
-			without it the workbench would be unreachable except by typing a URL
-			containing a collection id that appears nowhere.
-		-->
-		<p class="owner-link">
-			<a href={resolve('/admin/collections/[id]', { id: c.id })}>Manage photos ↗</a>
-		</p>
-	{/if}
 	{#if c.description}
 		<p class="description">{c.description}</p>
 	{/if}
@@ -433,12 +565,80 @@
 			<span class="sep">·</span>
 			<span role="status">{processing} processing…</span>
 		{/if}
-		{#if failed > 0}
+		{#if failed.length > 0}
 			<span class="sep">·</span>
-			<a href={resolve('/admin/collections/[id]', { id: c.id })}>{failed} couldn’t be processed</a>
+			<button type="button" class="failed" onclick={() => (showingFailed = true)}>
+				{failed.length} couldn’t be processed
+			</button>
 		{/if}
 	</p>
+	{#if data.isOwner}
+		<div class="owner-tools">
+			{#if data.photos.length > 0 || processing > 0}
+				<Uploader slug={c.slug} />
+			{/if}
+			{#if data.photos.length > 1 && !reordering}
+				<button type="button" onclick={startReordering}>Reorder</button>
+			{/if}
+			<button type="button" onclick={() => (editingSettings = true)}>Settings</button>
+		</div>
+	{/if}
+	{#if form?.scope === 'photos' && form.message}
+		<p class="problem" role="alert">{form.message}</p>
+	{/if}
 </header>
+
+{#if data.owner}
+	<CollectionSettings
+		open={editingSettings}
+		collection={c}
+		owner={data.owner}
+		photoCount={data.photos.length + failed.length + processing}
+		onClose={closeSettings}
+	/>
+	<PhotoDialog photo={captioning} onClose={() => (captioningId = null)} />
+	<FailedPhotos open={showingFailed} {failed} onClose={() => (showingFailed = false)} />
+
+	<ContextMenu
+		open={menuFor !== null}
+		x={menuAt.x}
+		y={menuAt.y}
+		label="Actions for this photograph"
+		onClose={() => (menuFor = null)}
+	>
+		{#if menuFor}
+			{@const { id } = menuFor}
+			<a
+				href={resolve('/c/[slug]/[photoId]', { slug: c.slug, photoId: id })}
+				target="_blank"
+				rel="noopener"
+				onclick={() => (menuFor = null)}
+			>
+				Open in new tab
+			</a>
+			<hr />
+			<button type="button" onclick={() => fromMenu(id, (id) => (captioningId = id))}
+				>Caption…</button
+			>
+			<button
+				type="button"
+				disabled={data.owner.coverPhotoId === id}
+				onclick={() => fromMenu(id, setCover)}
+			>
+				{data.owner.coverPhotoId === id ? 'Already the cover' : 'Set as cover'}
+			</button>
+			{#if data.photos.length > 1}
+				<button type="button" onclick={() => fromMenu(id, startReordering)}
+					>Reorder photographs</button
+				>
+			{/if}
+			<hr />
+			<button type="button" class="danger" onclick={() => fromMenu(id, trashPhoto)}>
+				Move to trash
+			</button>
+		{/if}
+	</ContextMenu>
+{/if}
 
 {#if data.photos.length === 0}
 	{#if data.isOwner}
@@ -483,6 +683,30 @@
 			<input type="hidden" name="photoId" value={photoAction.photoId} />
 		</form>
 
+		<form
+			method="POST"
+			action="?/reorder"
+			bind:this={reorderForm}
+			use:enhance={() =>
+				async ({ update }) => {
+					await update({ reset: false });
+					// Back to the server's answer, unless another drag began meanwhile.
+					if (!draggingId) localOrder = null;
+				}}
+			hidden
+		>
+			<input type="hidden" name="id" value={reorderFields.id} />
+			<input type="hidden" name="before" value={reorderFields.before} />
+			<input type="hidden" name="after" value={reorderFields.after} />
+		</form>
+
+		{#if reordering}
+			<div class="ribbon" role="status">
+				<span>Drag the photographs into the order you want, or use the arrows.</span>
+				<button type="button" onclick={stopReordering}>Done</button>
+			</div>
+		{/if}
+
 		<!--
 			Appears only once something is chosen.
 			
@@ -502,9 +726,20 @@
 						<button type="button" onclick={selectAll}>Select all</button>
 					{/if}
 					<button type="button" onclick={clearSelection}>Deselect</button>
-					<!-- Only ever one face, so this is the one action that needs exactly
-					     one photograph rather than at least one. -->
-					<button type="button" disabled={selectedCount !== 1} onclick={setCover}>
+					<!-- Words belong to one photograph and a collection has one cover, so
+					     these two need exactly one rather than at least one. -->
+					<button
+						type="button"
+						disabled={selectedCount !== 1}
+						onclick={() => (captioningId = selected[0])}
+					>
+						Caption
+					</button>
+					<button
+						type="button"
+						disabled={selectedCount !== 1}
+						onclick={() => setCover(selected[0])}
+					>
 						Set as cover
 					</button>
 					<button type="button" class="danger" onclick={trashSelected}>Move to trash</button>
@@ -513,10 +748,37 @@
 		{/if}
 	{/if}
 
-	<div class="grid" bind:this={gridEl}>
-		{#each data.photos as photo, i (photo.id)}
-			<figure data-photo={photo.id} data-index={i} class:selected={isSelected(photo.id)}>
-				{#if data.isOwner}
+	<div class="grid" class:reordering bind:this={gridEl}>
+		{#each shown as photo, i (photo.id)}
+			<figure
+				data-photo={photo.id}
+				data-index={i}
+				class:selected={isSelected(photo.id)}
+				class:dragging={draggingId === photo.id}
+				draggable={reordering ? true : undefined}
+				oncontextmenu={(e) => onPhotoContextMenu(e, photo)}
+				ondragstart={(e) => onDragStart(e, photo.id)}
+				ondragover={(e) => onDragOver(e, photo.id)}
+				ondragend={onDragEnd}
+				ondrop={(e) => reordering && e.preventDefault()}
+			>
+				{#if reordering}
+					{@const name = data.owner?.photos[photo.id]?.name ?? 'photograph'}
+					<div class="movers">
+						<button
+							type="button"
+							disabled={i === 0}
+							aria-label="Move {name} earlier"
+							onclick={() => moveBy(photo.id, -1)}>←</button
+						>
+						<button
+							type="button"
+							disabled={i === shown.length - 1}
+							aria-label="Move {name} later"
+							onclick={() => moveBy(photo.id, 1)}>→</button
+						>
+					</div>
+				{:else if data.isOwner}
 					<!--
 						A checkbox, not a click on the photograph.
 
@@ -791,19 +1053,108 @@
 		}
 	}
 
-	.owner-link {
-		margin: 0.35rem 0 0;
-		font-size: 0.8rem;
+	.owner-tools {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-top: 0.9rem;
 	}
 
-	.owner-link a {
-		color: var(--color-ink-subtle);
-		text-decoration: none;
-		border-bottom: 1px solid var(--color-hairline);
+	/* The same as the row at the top of the artist page. */
+	.owner-tools button {
+		font: inherit;
+		font-size: 0.82rem;
+		padding: 0.4rem 0.8rem;
+		border: 1px solid var(--color-hairline);
+		background: none;
+		color: var(--color-ink-muted);
+		cursor: pointer;
 	}
 
-	.owner-link a:hover {
+	.owner-tools button:hover {
+		background: var(--color-surface-sunken);
 		color: var(--color-ink);
+	}
+
+	.failed {
+		font: inherit;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: #b3261e;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
+	.problem {
+		margin: 0.75rem 0 0;
+		font-size: 0.85rem;
+		color: #b3261e;
+	}
+
+	/*
+	 * On the independent `rotate` property, like the artist page's, because GSAP
+	 * owns `transform`. Half the angle: these are several times the size, and the
+	 * corner of a large print travels much further than the corner of a small one.
+	 */
+	@keyframes jiggle {
+		0%,
+		100% {
+			rotate: calc(var(--jiggle-angle, 0.7deg) * -0.5);
+		}
+		50% {
+			rotate: calc(var(--jiggle-angle, 0.7deg) * 0.5);
+		}
+	}
+
+	.reordering figure {
+		animation: jiggle var(--jiggle-period, 0.28s) ease-in-out infinite;
+		cursor: grab;
+	}
+
+	.reordering figure:nth-child(even) {
+		animation-delay: calc(var(--jiggle-period, 0.28s) * -0.5);
+	}
+
+	.reordering figure.dragging {
+		opacity: 0.4;
+		animation: none;
+	}
+
+	/* Nothing here is a link while the photographs are being arranged. */
+	.reordering figure a {
+		pointer-events: none;
+	}
+
+	.movers {
+		position: absolute;
+		top: 0.5rem;
+		left: 0.5rem;
+		z-index: 2;
+		display: flex;
+		gap: 0.25rem;
+	}
+
+	.movers button {
+		width: 2.2rem;
+		height: 2.2rem;
+		border: 1px solid var(--color-hairline);
+		background: var(--color-surface-raised);
+		color: var(--color-ink);
+		cursor: pointer;
+	}
+
+	.movers button:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.reordering figure {
+			animation: none;
+			outline: 1px dashed var(--color-hairline);
+			outline-offset: 4px;
+		}
 	}
 
 	.count {

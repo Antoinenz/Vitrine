@@ -44,24 +44,27 @@ export function jpeg(width = 600, height = 400, camera?: string): Promise<Buffer
 	return image.jpeg().toBuffer();
 }
 
+/** Where the page's own data names the collection it is about. */
+export const COLLECTION_ID = /collection:\{id:"([0-9a-f-]{36})"/;
+
 export type Collection = { id: string; slug: string; title: string };
 
 export async function makeCollection(page: Page, title: string): Promise<Collection> {
 	await page.request.post('/?/createCollection', { form: { title }, headers: FORM });
 	const slug = title.toLowerCase().replaceAll(' ', '-');
 	const html = await (await page.request.get(`/c/${slug}`)).text();
-	const id = /\/admin\/collections\/([0-9a-f-]{36})/.exec(html)?.[1];
-	if (!id) throw new Error(`No workbench link on /c/${slug}`);
+	const id = COLLECTION_ID.exec(html)?.[1];
+	if (!id) throw new Error(`No collection at /c/${slug}`);
 	return { id, slug, title };
 }
 
-/** Saves the workbench's settings form. Checkboxes left out are switched off. */
+/** Saves the settings form. Checkboxes left out are switched off. */
 export async function saveSettings(
 	page: Page,
 	collection: Collection,
 	fields: Record<string, string>
 ) {
-	const res = await page.request.post(`/admin/collections/${collection.id}?/settings`, {
+	const res = await page.request.post(`/c/${collection.slug}?/settings`, {
 		form: { title: collection.title, slug: collection.slug, visibility: 'private', ...fields },
 		headers: FORM
 	});
@@ -88,7 +91,8 @@ export async function upload(
 		.poll(
 			async () => {
 				const html = await (await page.request.get(`/c/${collection.slug}`)).text();
-				return ids.filter((id) => html.includes(id)).length;
+				// Shown, not merely mentioned: the page also says which one is the cover.
+				return ids.filter((id) => html.includes(`data-photo="${id}"`)).length;
 			},
 			{ timeout: 20_000 }
 		)

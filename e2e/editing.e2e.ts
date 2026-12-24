@@ -35,11 +35,11 @@ test('saving a collection’s settings leaves them in the form', async ({ page }
 	// server the fields went back to their first values, and reached by a link
 	// they had none to go back to.
 	const arrivals = [
-		() => page.goto(`/admin/collections/${collection.id}`),
+		() => page.goto(`/c/${collection.slug}?settings`),
 		async () => {
 			await page.goto(`/c/${collection.slug}`);
 			await page.waitForLoadState('networkidle');
-			await page.getByRole('link', { name: /manage photos/i }).click();
+			await page.getByRole('button', { name: 'Settings', exact: true }).click();
 		}
 	];
 
@@ -50,15 +50,18 @@ test('saving a collection’s settings leaves them in the form', async ({ page }
 		const before = await fields(page);
 		expect(before).toEqual([
 			'title=Kept Settings',
-			'slug=kept-settings',
 			'description=Kept words',
+			'slug=kept-settings',
+			'datedAt=',
 			'visibility=unlisted',
+			'password=',
 			'downloadsEnabled=on',
 			'metadataFields=camera'
 		]);
 
 		await page.getByRole('button', { name: 'Save settings' }).click();
-		await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+		await expect(page.locator('form.settings')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Settings', exact: true }).click();
 		expect(await fields(page)).toEqual(before);
 	}
 });
@@ -161,8 +164,11 @@ test('a portrait is shown for as long as visitors can see it', async ({ page, pl
 	expect((await visitor.get('/favicon.png')).status()).toBe(200);
 
 	// The same photograph wherever else it is shown small.
-	await page.goto(`/admin/collections/${collection.id}`);
-	const thumb = await page.locator('.grid img').getAttribute('src');
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+	await page.locator('[data-photo]').click({ button: 'right' });
+	await page.getByRole('button', { name: 'Caption…' }).click();
+	const thumb = await page.locator('.which img').getAttribute('src');
 	expect((await page.request.get(thumb!)).status()).toBe(200);
 
 	// Private: visitors would be sent a picture they are not allowed to load.
@@ -180,4 +186,102 @@ test('a portrait is shown for as long as visitors can see it', async ({ page, pl
 
 	await saveProfile('');
 	await visitor.dispose();
+});
+
+test('a mistake in the settings is explained, and Cancel throws it away', async ({ page }) => {
+	await makeCollection(page, 'Taken Address');
+	const collection = await makeCollection(page, 'Wants It Too');
+	// The address the settings used to have.
+	await page.goto(`/admin/collections/${collection.id}`);
+	await expect(page).toHaveURL(`/c/${collection.slug}?settings`);
+	await page.waitForLoadState('networkidle');
+
+	const dialog = page.getByRole('dialog', { name: 'Collection settings' });
+	await dialog.locator('#slug').fill('taken-address');
+	await dialog.getByRole('button', { name: 'Save settings' }).click();
+	await expect(dialog.getByRole('alert')).toHaveText(/already uses \/c\/taken-address/);
+	await expect(dialog.locator('#slug')).toHaveValue('taken-address');
+
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page).toHaveURL(`/c/${collection.slug}`);
+	await page.getByRole('button', { name: 'Settings', exact: true }).click();
+	await expect(dialog.locator('#slug')).toHaveValue('wants-it-too');
+	await expect(dialog.getByRole('alert')).toHaveCount(0);
+
+	// A new address takes the page with it.
+	await dialog.locator('#slug').fill('its-own-address');
+	await dialog.getByRole('button', { name: 'Save settings' }).click();
+	await expect(page).toHaveURL('/c/its-own-address');
+	await expect(dialog).toBeHidden();
+	expect((await page.request.get(`/c/${collection.slug}`)).status()).toBe(404);
+});
+
+test('photographs are reordered and captioned where they are', async ({ page }) => {
+	const collection = await makeCollection(page, 'Arranged Here');
+	const [a, b, c] = await upload(page, collection, [
+		{ name: 'a.jpg', body: await jpeg() },
+		{ name: 'b.jpg', body: await jpeg() },
+		{ name: 'c.jpg', body: await jpeg() }
+	]);
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+
+	const order = () =>
+		page
+			.locator('[data-photo]')
+			.evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.photo));
+	const saved = async () => {
+		const html = await (await page.request.get(`/c/${collection.slug}`)).text();
+		return [...html.matchAll(/data-photo="([^"]+)"/g)].map((m) => m[1]);
+	};
+	expect(await order()).toEqual([a, b, c]);
+
+	await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+	// They shake, which is never still enough for Playwright to click on one.
+	await page.addStyleTag({ content: '.grid figure { animation: none !important; }' });
+	await page.getByRole('button', { name: 'Move a.jpg later' }).click();
+	await expect.poll(saved).toEqual([b, a, c]);
+	expect(await order()).toEqual([b, a, c]);
+
+	await page.locator(`[data-photo="${c}"]`).dragTo(page.locator(`[data-photo="${b}"]`));
+	await expect.poll(saved).toEqual([c, b, a]);
+	expect(await order()).toEqual([c, b, a]);
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	await page.locator(`[data-photo="${a}"]`).click({ button: 'right' });
+	await page.getByRole('button', { name: 'Caption…' }).click();
+	await page.locator('#caption').fill('Above the lake');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page.locator('figcaption')).toHaveText('Above the lake');
+});
+
+test('a photograph that cannot be processed says why, to the artist only', async ({
+	page,
+	playwright
+}) => {
+	const collection = await makeCollection(page, 'Went Wrong');
+	await saveSettings(page, collection, { visibility: 'unlisted' });
+	await page.request.post(`/api/collections/${collection.slug}/upload?name=secret-name.jpg`, {
+		headers: { ...FORM, 'content-type': 'image/jpeg' },
+		data: Buffer.from('not a photograph')
+	});
+
+	await expect(async () => {
+		await page.goto(`/c/${collection.slug}`);
+		await expect(page.getByRole('button', { name: '1 couldn’t be processed' })).toBeVisible({
+			timeout: 500
+		});
+	}).toPass({ timeout: 20_000 });
+	await page.waitForLoadState('networkidle');
+
+	const visitor = await playwright.request.newContext({ baseURL: BASE });
+	expect(await (await visitor.get(`/c/${collection.slug}`)).text()).not.toContain('secret-name');
+	await visitor.dispose();
+
+	await page.getByRole('button', { name: '1 couldn’t be processed' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Couldn’t be processed' });
+	await expect(dialog.locator('.error')).toHaveText(/unsupported image format/i);
+	await dialog.getByRole('button', { name: 'Move secret-name.jpg to trash' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByRole('button', { name: /couldn’t be processed/ })).toHaveCount(0);
 });

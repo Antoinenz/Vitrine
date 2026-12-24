@@ -549,11 +549,12 @@
 			<button type="button" onclick={() => renameFromMenu(target)}>Rename</button>
 			<button type="button" onclick={() => chooseVisibility(target)}>Change visibility…</button>
 			<button type="button" onclick={startReordering}>Reorder collections</button>
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 			<a
-				href={resolve('/admin/collections/[id]', { id: target.id })}
+				href="{resolve('/c/[slug]', { slug: target.slug })}?settings"
 				onclick={() => (menuFor = null)}
 			>
-				Properties…
+				Settings…
 			</a>
 			<hr />
 			<button type="button" class="danger" onclick={() => trashCollection(target)}>

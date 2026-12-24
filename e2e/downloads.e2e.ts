@@ -63,10 +63,7 @@ test('photographs behind a password are never offered to a shared cache', async 
 	const image = `/i/${id}/640.webp`;
 	expect((await visitor.get(image)).headers()['cache-control']).toContain('public');
 
-	await page.request.post(`/admin/collections/${collection.id}?/password`, {
-		form: { password: 'sharepass' },
-		headers: FORM
-	});
+	await saveSettings(page, collection, { visibility: 'public', password: 'sharepass' });
 	expect((await visitor.get(image)).status()).toBe(404);
 
 	await visitor.post(`/c/${collection.slug}/unlock`, { form: { password: 'sharepass' } });
