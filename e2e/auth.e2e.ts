@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { BASE, signIn as signInTo } from './helpers';
 
 /**
  * Signing in, in a real browser.
@@ -118,4 +119,30 @@ test('a wrong password is rejected with a message, not a silent loop', async ({ 
 	// against is a redirect back to the form with nothing said.
 	await expect(page).toHaveURL(/\/login$/);
 	await expect(page.getByRole('button', { name: /sign out/i })).toHaveCount(0);
+});
+
+test('signing in never leads to another site', async ({ browser }) => {
+	const landing = async (next: string) => {
+		// A browser of its own each time. Clearing the cookies of one that has just
+		// signed in races the requests it is still making, which set them again.
+		const context = await browser.newContext({ baseURL: BASE });
+		const page = await context.newPage();
+		// Answered here rather than fetched, so the test cannot reach the internet.
+		await page.route(
+			(url) => url.origin !== BASE,
+			(route) => route.fulfill({ body: 'somewhere else' })
+		);
+
+		await signInTo(page, next);
+		await page.waitForURL((url) => url.pathname !== '/login');
+		const landed = page.url();
+		await context.close();
+		return landed;
+	};
+
+	// Browsers read a backslash as a slash and drop tabs, so both of these look
+	// like local paths and are not.
+	expect(await landing('/\\example.com')).toBe(`${BASE}/`);
+	expect(await landing('/\t/example.com')).toBe(`${BASE}/`);
+	expect(await landing('/settings')).toBe(`${BASE}/settings`);
 });
