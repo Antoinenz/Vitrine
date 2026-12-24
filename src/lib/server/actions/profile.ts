@@ -3,6 +3,7 @@ import { db } from '../db';
 import { profiles, photos, collections, COLLECTION_ORDERS } from '../db/schema';
 import type { CollectionOrder, User } from '../db/schema';
 import { LICENCES, DEFAULT_LICENCE } from '$lib/licences';
+import { MAX_LINKS } from '$lib/links';
 import { notTrashed } from '../collections';
 import { photoNotTrashed } from '../photo-store';
 
@@ -15,9 +16,6 @@ import { photoNotTrashed } from '../photo-store';
  * worse, reached by posting across routes (which lands a no-JS visitor on the
  * wrong page).
  */
-
-/** Enough for a set of social links without letting a form post a thousand. */
-const MAX_LINKS = 8;
 
 export type ProfileLink = { label: string; url: string };
 
@@ -228,4 +226,4 @@ export function saveFooter(user: User, data: FormData): void {
 		.run();
 }
 
-export { LICENCES, MAX_LINKS };
+export { LICENCES };

@@ -67,7 +67,7 @@
 		</div>
 
 		<nav>
-			{#each links as link (link.url)}
+			{#each links as link, i (i)}
 				<!-- Artist-supplied external URLs; `resolve()` handles internal route
 				     IDs only and throws on anything else. Validated as http(s) on save. -->
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->

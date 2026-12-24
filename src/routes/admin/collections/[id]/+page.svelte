@@ -266,7 +266,20 @@
 
 <section>
 	<h2>Settings</h2>
-	<form method="POST" action="?/settings" class="settings" use:enhance>
+	<!--
+		`reset: false`, or saving empties the form. Resetting puts each field back to
+		what it held when the page was built, which is nothing at all for a page
+		reached by a link, and a second save would then have stored that: no
+		description, private, every permission off.
+	-->
+	<form
+		method="POST"
+		action="?/settings"
+		class="settings"
+		use:enhance={() =>
+			({ update }) =>
+				update({ reset: false })}
+	>
 		<div class="row">
 			<label for="title">Title</label>
 			<input id="title" name="title" value={c.title} required maxlength="200" />

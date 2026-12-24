@@ -579,7 +579,7 @@
 
 			{#if data.profile.socialLinks.length > 0}
 				<ul class="links">
-					{#each data.profile.socialLinks as link (link.url)}
+					{#each data.profile.socialLinks as link, i (i)}
 						<!-- Artist-supplied external URLs. `resolve()` is for internal route
 						     IDs and throws on anything that isn't one, so it can't apply
 						     here; the URLs are validated as http(s) when saved. -->

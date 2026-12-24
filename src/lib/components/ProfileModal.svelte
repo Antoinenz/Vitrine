@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Modal from './Modal.svelte';
+	import { linkRows } from '$lib/link-rows.svelte';
 	import type { ProfileView, AvatarCandidate } from '$lib/server/actions/profile';
 
 	/**
@@ -31,23 +32,10 @@
 		saved?: boolean;
 	} = $props();
 
-	/**
-	 * A writable `$derived`: reassignable like `$state`, but re-seeded whenever
-	 * the server sends a new profile — after a save the response is the
-	 * authoritative list, with blank rows dropped and URLs normalised.
-	 */
-	let links = $derived([...profile.socialLinks, { label: '', url: '' }]);
+	/** Starts again after a save, with blank rows dropped and URLs normalised. */
+	const links = linkRows(() => profile.socialLinks);
 
 	let busy = $state(false);
-
-	function addLink() {
-		if (links.length < 8) links.push({ label: '', url: '' });
-	}
-
-	function removeLink(index: number) {
-		links.splice(index, 1);
-		if (links.length === 0) links.push({ label: '', url: '' });
-	}
 </script>
 
 <Modal {open} {onClose} title="Edit profile">
@@ -126,7 +114,7 @@
 				/>
 				<span>
 					By date, newest first
-					<span class="hint">Uses the date you give each collection.</span>
+					<span class="hint">Uses when the photographs were taken.</span>
 				</span>
 			</label>
 			<label class="choice">
@@ -138,33 +126,29 @@
 				/>
 				<span>
 					Custom
-					<!--
-						Honest about what this currently does. Collections have never had a
-						drag-to-arrange editor — `sortKey` is only ever written at creation
-						— so "custom" today means the order they were made in. The editor
-						arrives with the per-photo editing pass.
-					-->
-					<span class="hint">The order you created them in. Rearranging comes later.</span>
+					<span class="hint">
+						The order you drag them into: right-click a collection and choose Reorder collections.
+					</span>
 				</span>
 			</label>
 		</fieldset>
 
 		<div class="row">
 			<span class="label">Links</span>
-			{#each links as link, i (i)}
+			{#each links.rows as link, i (i)}
 				<div class="link-row">
-					<input name="linkLabel" placeholder="Label" value={link.label} maxlength="40" />
-					<input name="linkUrl" placeholder="https://" value={link.url} type="url" />
+					<input name="linkLabel" placeholder="Label" bind:value={link.label} maxlength="40" />
+					<input name="linkUrl" placeholder="https://" bind:value={link.url} type="url" />
 					<button
 						type="button"
 						class="remove"
-						onclick={() => removeLink(i)}
+						onclick={() => links.remove(i)}
 						aria-label="Remove link">×</button
 					>
 				</div>
 			{/each}
-			{#if links.length < 8}
-				<button type="button" class="ghost small" onclick={addLink}>Add link</button>
+			{#if !links.full}
+				<button type="button" class="ghost small" onclick={links.add}>Add link</button>
 			{/if}
 		</div>
 
