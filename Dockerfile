@@ -43,7 +43,7 @@ ENV PORT=3000
 
 COPY --from=build /app/build ./build
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/package.json /app/launcher.js ./
 # Migration SQL is read at startup, so it has to be present at runtime.
 COPY --from=build /app/drizzle ./drizzle
 
@@ -60,4 +60,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 	CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "build/index.js"]
+# Starts the newest version there is: this one, or one the gallery has downloaded
+# into /data since. See launcher.js.
+CMD ["node", "launcher.js"]

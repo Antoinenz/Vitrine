@@ -18,6 +18,13 @@ export const init: ServerInit = async () => {
 	await bootstrap();
 	await cleanTempFiles();
 	startWorker();
+
+	// Started by `launcher.js`, and with it gone nobody is left to stop this. It
+	// would hold on to the port, and the next one could not start.
+	if (process.channel) {
+		process.once('disconnect', () => process.kill(process.pid, 'SIGTERM'));
+		process.channel.unref();
+	}
 };
 
 export const handle: Handle = async ({ event, resolve }) => {
