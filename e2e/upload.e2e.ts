@@ -1,6 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BASE, jpeg as makeJpeg, makeCollection, upload } from './helpers';
 
 /**
@@ -290,4 +293,116 @@ test('a slow upload does not take the cover from a photograph already there', as
 
 	const html = await (await page.request.get(`/admin/collections/${collection.id}`)).text();
 	expect(/coverPhotoId:"([^"]+)"/.exec(html)?.[1]).toBe(first);
+});
+
+test('photographs turn up by themselves once they are processed', async ({ page }) => {
+	await signIn(page);
+	const collection = await makeCollection(page, 'Turns Up');
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+
+	// Large enough that the renditions are not finished before the upload is
+	// answered, which is when the page used to look, once, and give up.
+	await page.locator('input[type=file]').setInputFiles({
+		name: 'large.jpg',
+		mimeType: 'image/jpeg',
+		buffer: await makeJpeg(5000, 3500)
+	});
+
+	await expect(page.locator('[data-photo]')).toHaveCount(1, { timeout: 20_000 });
+	await expect(page.getByText('This collection is empty')).toHaveCount(0);
+	await expect(page.getByText('processing…')).toHaveCount(0);
+});
+
+test('refreshing for new photographs leaves half-typed settings alone', async ({ page }) => {
+	await signIn(page);
+	const collection = await makeCollection(page, 'Half Typed');
+	await page.goto(`/admin/collections/${collection.id}`);
+	await page.waitForLoadState('networkidle');
+
+	await page.locator('#description').fill('Not saved yet');
+	await page.locator('[name=zipEnabled]').check();
+	await page.locator('#visibility').selectOption('unlisted');
+	await page.locator('input[type=file]').setInputFiles({
+		name: 'large.jpg',
+		mimeType: 'image/jpeg',
+		buffer: await makeJpeg(5000, 3500)
+	});
+
+	await expect(page.locator('.grid img')).toHaveCount(1, { timeout: 20_000 });
+	await expect(page.locator('#description')).toHaveValue('Not saved yet');
+	await expect(page.locator('[name=zipEnabled]')).toBeChecked();
+	await expect(page.locator('#visibility')).toHaveValue('unlisted');
+});
+
+test('the same photograph can be sent twice', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+
+	await signIn(page);
+	const collection = await makeCollection(page, 'Sent Twice');
+	await page.goto(`/admin/collections/${collection.id}`);
+	await page.waitForLoadState('networkidle');
+
+	// From disk, so that both really are the one file, with the one date.
+	const dir = mkdtempSync(join(tmpdir(), 'vitrine-twice-'));
+	const file = join(dir, 'same.jpg');
+	writeFileSync(file, await makeJpeg());
+
+	const uploaded = page.locator('aside.panel').getByText('Uploaded', { exact: true });
+	await page.locator('input[type=file]').setInputFiles(file);
+	await expect(uploaded).toHaveCount(1, { timeout: 15_000 });
+	await page.locator('input[type=file]').setInputFiles(file);
+	await expect(uploaded).toHaveCount(2, { timeout: 15_000 });
+
+	expect(errors).toEqual([]);
+	rmSync(dir, { recursive: true });
+});
+
+/**
+ * Through the browser's own drag machinery, because a `DataTransfer` built in
+ * the page can hold files and not folders. That is exactly the difference that
+ * hid this: every test drop worked, and no real folder did.
+ */
+test('a folder dropped on the gallery becomes a collection of the same name', async ({ page }) => {
+	await signIn(page);
+	await page.waitForLoadState('networkidle');
+
+	const dir = mkdtempSync(join(tmpdir(), 'vitrine-folder-'));
+	const folder = join(dir, 'Milford Sound');
+	mkdirSync(join(folder, 'Extras'), { recursive: true });
+	writeFileSync(join(folder, 'IMG_10.jpg'), await makeJpeg());
+	writeFileSync(join(folder, 'IMG_9.jpg'), await makeJpeg());
+	writeFileSync(join(folder, 'Extras', 'more.jpg'), await makeJpeg());
+	writeFileSync(join(folder, 'notes.txt'), 'not a photograph');
+
+	const cdp = await page.context().newCDPSession(page);
+	for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+		await cdp.send('Input.dispatchDragEvent', {
+			type,
+			x: 300,
+			y: 300,
+			data: { items: [], files: [folder], dragOperationsMask: 1 }
+		});
+	}
+
+	await expect(page).toHaveURL(/\/c\/milford-sound$/, { timeout: 15_000 });
+	await expect(page.getByRole('heading', { name: 'Milford Sound', level: 1 })).toBeVisible();
+	await expect(page.locator('[data-photo]')).toHaveCount(3, { timeout: 20_000 });
+	expect(await page.locator('aside.panel .name').allInnerTexts()).toEqual([
+		'IMG_9.jpg',
+		'IMG_10.jpg',
+		'more.jpg'
+	]);
+	rmSync(dir, { recursive: true });
+});
+
+test('a HEIC photograph is refused with a reason', async ({ page }) => {
+	await signIn(page);
+	const collection = await makeCollection(page, 'From A Phone');
+	await page.goto(`/c/${collection.slug}`);
+
+	// No type, which is what a browser says about HEIC on most systems.
+	await dropFile(page, 'IMG_0001.HEIC', Buffer.from('heic').toString('base64'), '');
+	await expect(page.getByText(/HEIC photographs can’t be read/)).toBeVisible();
 });

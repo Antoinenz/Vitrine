@@ -1,4 +1,5 @@
 import { enqueue } from './queue.svelte';
+import { imageType, type Dropped } from './files';
 
 /**
  * Where a dropped file goes.
@@ -23,7 +24,11 @@ export type DropTarget =
 	 */
 	| { kind: 'create'; onHeld: (count: number) => void };
 
-const store = $state<{ current: DropTarget | null; held: File[] }>({ current: null, held: [] });
+const store = $state<{ current: DropTarget | null; held: File[]; folder: string | null }>({
+	current: null,
+	held: [],
+	folder: null
+});
 
 export function dropTarget(): DropTarget | null {
 	return store.current;
@@ -45,34 +50,28 @@ export function setDropTarget(target: DropTarget | null) {
 }
 
 /** Files dropped before a collection existed to put them in. */
-export function hold(files: Iterable<File>): number {
-	const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
+export function hold({ files, folder }: Dropped): number {
+	const incoming = files.filter((f) => imageType(f));
 	store.held.push(...incoming);
+	store.folder = folder;
 	return incoming.length;
 }
 
-export function heldCount(): number {
-	return store.held.length;
+/**
+ * The folder the held files came in, if they came in one. Almost always what the
+ * artist would have typed as the title anyway.
+ */
+export function heldFolderName(): string | null {
+	return store.folder;
 }
 
 /**
- * The common parent folder of a set of dropped files, if there is one.
+ * Forgets the held files.
  *
- * A folder drag gives every file a `webkitRelativePath`, so the folder name is
- * usually what the artist would have typed as the title anyway. Best-effort:
- * a drag of loose files has no path and this returns null.
+ * For when the collection meant for them could not be made. Left in place, they
+ * would go into whichever collection was opened next.
  */
-export function heldFolderName(): string | null {
-	const paths = store.held
-		.map((f) => (f as File & { webkitRelativePath?: string }).webkitRelativePath ?? '')
-		.filter((p) => p.includes('/'));
-
-	if (paths.length === 0) return null;
-
-	const first = paths[0].split('/')[0];
-	return paths.every((p) => p.split('/')[0] === first) ? first : null;
-}
-
 export function discardHeld() {
 	store.held.splice(0, store.held.length);
+	store.folder = null;
 }

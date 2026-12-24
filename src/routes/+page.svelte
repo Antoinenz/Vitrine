@@ -18,7 +18,7 @@
 
 	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import ProfileModal from '$lib/components/ProfileModal.svelte';
-	import { setDropTarget, heldFolderName } from '$lib/upload/target.svelte';
+	import { setDropTarget, heldFolderName, discardHeld } from '$lib/upload/target.svelte';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -290,7 +290,8 @@
 			onHeld: () => {
 				suggestedTitle = heldFolderName() ?? '';
 				fromDrop = true;
-				createForm?.requestSubmit();
+				// Once the title is in the form, not before.
+				tick().then(() => createForm?.requestSubmit());
 			}
 		});
 		return () => setDropTarget(null);
@@ -453,7 +454,10 @@
 				await update({ reset: false });
 				creatingPlaceholder = false;
 
-				if (result.type !== 'success' || !result.data) return;
+				if (result.type !== 'success' || !result.data) {
+					if (goAfterCreate) discardHeld();
+					return;
+				}
 				const created = result.data as { id: string; slug: string; title: string };
 
 				if (goAfterCreate) {
