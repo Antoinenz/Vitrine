@@ -136,18 +136,22 @@ export function ownerView(
 export function countsForCollections(
 	collectionIds: string[],
 	runner: Runner = db
-): Map<string, number> {
-	const counts = new Map<string, number>();
+): Map<string, { photographs: number; videos: number }> {
+	const counts = new Map<string, { photographs: number; videos: number }>();
 	if (collectionIds.length === 0) return counts;
 
 	const rows = runner
-		.select({ collectionId: photos.collectionId, n: sql<number>`count(*)` })
+		.select({
+			collectionId: photos.collectionId,
+			photographs: sql<number>`sum(${photos.kind} = 'photo')`,
+			videos: sql<number>`sum(${photos.kind} = 'video')`
+		})
 		.from(photos)
 		.where(and(inArray(photos.collectionId, collectionIds), photoNotTrashed))
 		.groupBy(photos.collectionId)
 		.all();
 
-	for (const row of rows) counts.set(row.collectionId, row.n);
+	for (const { collectionId, ...count } of rows) counts.set(collectionId, count);
 	return counts;
 }
 
@@ -167,13 +171,13 @@ export function countsForCollections(
 export function listWronglyMarked(
 	{ collectionId, ownerId }: { collectionId?: string; ownerId?: string } = {},
 	runner: Runner = db
-): { id: string; wanted: string | null }[] {
+): { id: string; kind: Photo['kind']; wanted: string | null }[] {
 	const wanted = sql<
 		string | null
 	>`case when ${collections.watermark} then ${watermarks.version} end`;
 
 	return runner
-		.select({ id: photos.id, wanted })
+		.select({ id: photos.id, kind: photos.kind, wanted })
 		.from(photos)
 		.innerJoin(collections, eq(photos.collectionId, collections.id))
 		.leftJoin(watermarks, eq(watermarks.userId, collections.ownerId))

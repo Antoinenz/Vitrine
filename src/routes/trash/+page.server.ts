@@ -53,7 +53,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		collections: trashed.map((c) => ({
 			id: c.id,
 			title: c.title,
-			photoCount: counts.get(c.id) ?? 0,
+			photographs: 0,
+			videos: 0,
+			...counts.get(c.id),
 			deletedAt: c.deletedAt,
 			// Precomputed, so the page never has to agree with the server about
 			// what "thirty days from now" means.

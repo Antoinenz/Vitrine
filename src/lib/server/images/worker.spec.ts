@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,6 +15,8 @@ import sharp from 'sharp';
  * with another test file.
  */
 const dir = mkdtempSync(join(tmpdir(), 'vitrine-worker-'));
+
+const noFfmpeg = spawnSync('ffmpeg', ['-version']).status !== 0;
 
 type Modules = {
 	worker: typeof import('./worker');
@@ -53,19 +56,21 @@ beforeEach(() => {
 async function add(
 	id: string,
 	status: 'pending' | 'processing' | 'ready' = 'pending',
-	width = 700
+	width = 700,
+	film?: Buffer
 ) {
-	const body = await sharp({
-		create: { width, height: 500, channels: 3, background: '#357' }
-	})
-		.jpeg()
-		.toBuffer();
+	const body =
+		film ??
+		(await sharp({ create: { width, height: 500, channels: 3, background: '#357' } })
+			.jpeg()
+			.toBuffer());
 	const stored = await m.storage.storeOriginal(Readable.from([body]), `${id}.jpg`);
 	m.db
 		.insert(m.schema.photos)
 		.values({
 			id,
 			collectionId: 'c1',
+			kind: film ? 'video' : 'photo',
 			storageKey: stored.storageKey,
 			originalName: `${id}.jpg`,
 			contentType: 'image/jpeg',
@@ -251,5 +256,44 @@ describe('the worker', () => {
 		await vi.waitFor(async () => {
 			expect(await m.storage.exists(join(dir, 'derivatives', 'p1', 'p1'))).toBe(false);
 		});
+	});
+});
+
+describe('videos', () => {
+	const film = () => {
+		const path = join(dir, 'film.mp4');
+		execFileSync('ffmpeg', [
+			...['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=640x360:r=10:d=2'],
+			...['-pix_fmt', 'yuv420p', path]
+		]);
+		return readFileSync(path);
+	};
+	const row = (id: string) =>
+		m.db.select().from(m.schema.photos).where(eq(m.schema.photos.id, id)).get()!;
+
+	it.skipIf(noFfmpeg)('come out as a film and a poster', async () => {
+		await add('v1', 'pending', 0, film());
+		m.worker.schedule();
+		await expect.poll(() => status('v1'), { timeout: 20_000 }).toBe('ready');
+
+		const made = row('v1');
+		expect(made).toMatchObject({ width: 640, height: 360, duration: 2 });
+		expect(await m.storage.exists(m.storage.derivativePath(made.videoKey!))).toBe(true);
+
+		// The film is as disposable as the renditions are, and made again as they are.
+		rmSync(m.storage.derivativePath(made.videoKey!));
+		expect(await m.worker.requeueMissing()).toBe(1);
+	});
+
+	it('are given up on when the server has stopped on one twice', async () => {
+		await add('v2', 'processing', 0, Buffer.from('a film'));
+		await add('p2', 'processing');
+		expect(m.worker.requeueInterrupted()).toBe(2);
+		expect([status('v2'), status('p2')]).toEqual(['pending', 'pending']);
+
+		m.db.update(m.schema.photos).set({ status: 'processing' }).run();
+		expect(m.worker.requeueInterrupted()).toBe(1);
+		expect(row('v2')).toMatchObject({ status: 'failed', error: expect.stringMatching(/twice/) });
+		expect(status('p2')).toBe('pending');
 	});
 });

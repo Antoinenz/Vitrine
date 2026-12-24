@@ -1,12 +1,14 @@
 import { readFile } from 'node:fs/promises';
-import { and, eq, inArray, asc } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import { db } from '../db';
-import { photos, derivatives } from '../db/schema';
+import { photos, derivatives, type Photo } from '../db/schema';
 import { IMAGE_FORMATS, WORKER_CONCURRENCY } from '../config';
 import {
 	originalPath,
 	derivativeKey,
 	derivativePath,
+	filmKey,
+	writeFilm,
 	deleteDerivative,
 	deleteDerivatives,
 	exists,
@@ -15,6 +17,8 @@ import {
 import { processImage, renderOne, widthsFor } from './process';
 import { readable } from './heic';
 import { extractExif } from './exif';
+import { makeFilm, posterOf, probe } from './video';
+import type { Mark } from './mark';
 import { listWronglyMarked, photoNotTrashed, watermarkFor } from '../photo-store';
 
 /**
@@ -33,6 +37,9 @@ import { listWronglyMarked, photoNotTrashed, watermarkFor } from '../photo-store
  * being silently lost.
  */
 
+/** Written beside a video that was being made when the server stopped. */
+const INTERRUPTED = 'interrupted';
+
 let running = 0;
 let scheduled = false;
 
@@ -47,25 +54,32 @@ let scheduled = false;
  * "Processing…" for ever.
  */
 export function requeueInterrupted(): number {
-	const stranded = db
-		.select({ id: photos.id })
-		.from(photos)
-		.where(eq(photos.status, 'processing'))
+	const stranded = and(eq(photos.status, 'processing'), ne(photos.kind, 'video'));
+	const videos = and(eq(photos.status, 'processing'), eq(photos.kind, 'video'));
+
+	/**
+	 * A video gets one more try. Making one takes more memory than anything else
+	 * here, and on a small machine that can be what stopped the server. Picked up
+	 * at every start, it would stop it at every start.
+	 */
+	const again = db
+		.update(photos)
+		.set({ status: 'failed', error: 'The server stopped twice while working on this video' })
+		.where(and(videos, eq(photos.error, INTERRUPTED)))
+		.returning({ id: photos.id })
 		.all();
+	if (again.length > 0) {
+		console.error('[vitrine] Gave up on a video the server has now stopped on twice.');
+	}
 
-	if (stranded.length === 0) return 0;
-
-	db.update(photos)
-		.set({ status: 'pending', error: null })
-		.where(
-			inArray(
-				photos.id,
-				stranded.map((p) => p.id)
-			)
-		)
-		.run();
-
-	return stranded.length;
+	const back = (error: string | null, which: typeof stranded) =>
+		db
+			.update(photos)
+			.set({ status: 'pending', error })
+			.where(which)
+			.returning({ id: photos.id })
+			.all().length;
+	return back(null, stranded) + back(INTERRUPTED, videos);
 }
 
 /**
@@ -92,7 +106,7 @@ export async function requeueMissing(): Promise<number> {
 	}
 
 	const ready = db
-		.select({ id: photos.id, storageKey: photos.storageKey })
+		.select({ id: photos.id, storageKey: photos.storageKey, videoKey: photos.videoKey })
 		.from(photos)
 		.where(eq(photos.status, 'ready'))
 		.all();
@@ -100,7 +114,8 @@ export async function requeueMissing(): Promise<number> {
 	let requeued = 0;
 	for (const photo of ready) {
 		const files = keys.get(photo.id) ?? [];
-		const present = await Promise.all(files.map((key) => exists(derivativePath(key))));
+		const all = photo.videoKey ? [...files, photo.videoKey] : files;
+		const present = await Promise.all(all.map((key) => exists(derivativePath(key))));
 		if (files.length > 0 && present.every(Boolean)) continue;
 		if (!(await exists(originalPath(photo.storageKey)))) continue;
 
@@ -131,7 +146,8 @@ export async function addFullWidths(): Promise<number> {
 			mark: photos.mark
 		})
 		.from(photos)
-		.where(eq(photos.status, 'ready'))
+		// A video has had one from the start, and its original is not a picture.
+		.where(and(eq(photos.status, 'ready'), eq(photos.kind, 'photo')))
 		.all();
 
 	let added = 0;
@@ -200,6 +216,15 @@ export async function addFullWidths(): Promise<number> {
 }
 
 /**
+ * The video being worked on, if there is one.
+ *
+ * One at a time, however many photographs are allowed. Two would each take twice
+ * as long, in twice the memory. And while it is being made, which can take
+ * minutes, photographs go past it.
+ */
+const filming = new Set<string>();
+
+/**
  * Claims the next queued photo.
  *
  * The select and the update run in one transaction so two concurrent workers
@@ -209,9 +234,15 @@ export async function addFullWidths(): Promise<number> {
 function claimNext(): string | null {
 	return db.transaction((tx) => {
 		const next = tx
-			.select({ id: photos.id })
+			.select({ id: photos.id, kind: photos.kind })
 			.from(photos)
-			.where(and(eq(photos.status, 'pending'), photoNotTrashed))
+			.where(
+				and(
+					eq(photos.status, 'pending'),
+					photoNotTrashed,
+					filming.size > 0 ? eq(photos.kind, 'photo') : undefined
+				)
+			)
 			.orderBy(asc(photos.createdAt))
 			.limit(1)
 			.get();
@@ -219,6 +250,7 @@ function claimNext(): string | null {
 		if (!next) return null;
 
 		tx.update(photos).set({ status: 'processing' }).where(eq(photos.id, next.id)).run();
+		if (next.kind === 'video') filming.add(next.id);
 		return next.id;
 	});
 }
@@ -246,7 +278,31 @@ export function markingLeft(where: { collectionId?: string; ownerId?: string }):
  * what has just been uploaded is not.
  */
 function claimWronglyMarked(): string | null {
-	return wronglyMarked().find(({ id }) => !marking.has(id))?.id ?? null;
+	const next = wronglyMarked().find(
+		({ id, kind }) => !marking.has(id) && !(kind === 'video' && filming.size > 0)
+	);
+	if (next?.kind === 'video') filming.add(next.id);
+	return next?.id ?? null;
+}
+
+async function processPhoto(path: string, mark: Mark | null) {
+	const buffer = await readFile(path);
+	const [processed, { exif }] = await Promise.all([
+		processImage(buffer, mark),
+		extractExif(buffer)
+	]);
+	return { processed, exif, film: null };
+}
+
+/** The film, and its poster, which from there on is a photograph like any other. */
+async function processVideo(photo: Photo, mark: Mark | null) {
+	const path = originalPath(photo.storageKey);
+	const found = await probe(path);
+	const processed = await processImage(await posterOf(path, found), mark);
+
+	const key = filmKey(photo.id, mark?.version);
+	await writeFilm(key, (to) => makeFilm(path, to, found, mark));
+	return { processed, exif: found.exif, film: { key, duration: found.duration } };
 }
 
 /**
@@ -270,12 +326,10 @@ async function processOne(photoId: string): Promise<void> {
 	}
 
 	const mark = watermarkFor(photoId);
-	const buffer = await readFile(originalPath(photo.storageKey));
-
-	const [processed, { exif }] = await Promise.all([
-		processImage(buffer, mark),
-		extractExif(buffer)
-	]);
+	const { processed, exif, film } =
+		photo.kind === 'video'
+			? await processVideo(photo, mark)
+			: await processPhoto(originalPath(photo.storageKey), mark);
 
 	const rows = await Promise.all(
 		processed.renditions.map(async (r) => {
@@ -305,7 +359,9 @@ async function processOne(photoId: string): Promise<void> {
 			.select({ storageKey: derivatives.storageKey })
 			.from(derivatives)
 			.where(eq(derivatives.photoId, photoId))
-			.all();
+			.all()
+			.map((d) => d.storageKey);
+		if (photo.videoKey) replaced.push(photo.videoKey);
 
 		// Clearing first makes reprocessing idempotent — otherwise a re-run would
 		// collide with the unique (photo, width, format) index.
@@ -320,6 +376,8 @@ async function processOne(photoId: string): Promise<void> {
 				dominantColor: processed.dominantColor,
 				exif,
 				mark: mark?.version ?? null,
+				duration: film?.duration ?? null,
+				videoKey: film?.key ?? null,
 				status: 'ready',
 				error: null
 			})
@@ -331,8 +389,8 @@ async function processOne(photoId: string): Promise<void> {
 	// The purge removed the files it could see. These were written after it.
 	if (!kept) return deleteDerivatives(photoId);
 
-	const current = new Set(rows.map((r) => r.storageKey));
-	for (const { storageKey } of kept) {
+	const current = new Set([...rows.map((r) => r.storageKey), film?.key]);
+	for (const storageKey of kept) {
 		if (!current.has(storageKey)) await deleteDerivative(storageKey);
 	}
 }
@@ -369,6 +427,7 @@ async function drain(): Promise<void> {
 			.finally(() => {
 				running--;
 				marking.delete(photoId);
+				filming.delete(photoId);
 				// A slot freed up; there may be more waiting.
 				schedule();
 			});

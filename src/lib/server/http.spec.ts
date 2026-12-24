@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { attachment, localPath, withExtension } from './http';
+import { attachment, localPath, mediaCaching, rangeOf, withExtension } from './http';
 
 describe('attachment', () => {
 	it('survives every name a camera, a phone or a person might choose', () => {
@@ -59,5 +59,44 @@ describe('localPath', () => {
 		]) {
 			expect(localPath(next, origin), JSON.stringify(next)).toBeNull();
 		}
+	});
+});
+
+describe('rangeOf', () => {
+	it('gives the part that is asked for', () => {
+		expect(rangeOf('bytes=0-1', 100)).toEqual({ start: 0, end: 1 });
+		expect(rangeOf('bytes=40-', 100)).toEqual({ start: 40, end: 99 });
+		expect(rangeOf('bytes=-10', 100)).toEqual({ start: 90, end: 99 });
+		// More than there is, which is allowed and usual.
+		expect(rangeOf('bytes=90-500', 100)).toEqual({ start: 90, end: 99 });
+		expect(rangeOf('bytes=-500', 100)).toEqual({ start: 0, end: 99 });
+	});
+
+	it('gives everything for what it does not understand', () => {
+		for (const header of [null, '', 'bytes=-', 'lines=1-2', 'bytes=0-1,5-6']) {
+			expect(rangeOf(header, 100)).toBeNull();
+		}
+	});
+
+	it('says when there is no such part', () => {
+		expect(rangeOf('bytes=100-', 100)).toBe('outside');
+		expect(rangeOf('bytes=5-2', 100)).toBe('outside');
+		expect(rangeOf('bytes=-0', 100)).toBe('outside');
+	});
+});
+
+describe('mediaCaching', () => {
+	const open = { visibility: 'public', passwordHash: null };
+
+	it('lets a shared cache hold only what anyone may see', () => {
+		expect(mediaCaching(open, null, null)).toContain('public');
+		expect(mediaCaching({ ...open, passwordHash: 'x' }, null, null)).toContain('private');
+		expect(mediaCaching({ ...open, visibility: 'unlisted' }, null, null)).toContain('private');
+	});
+
+	it('keeps nothing under an address that names another watermark', () => {
+		expect(mediaCaching(open, 'b', 'a')).toBe('private, no-cache');
+		expect(mediaCaching(open, 'b', null)).toBe('private, no-cache');
+		expect(mediaCaching(open, 'b', 'b')).toContain('immutable');
 	});
 });
