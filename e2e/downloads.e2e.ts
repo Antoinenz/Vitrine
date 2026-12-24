@@ -81,5 +81,7 @@ test('photographs behind a password are never offered to a shared cache', async 
 	expect(again.status()).toBe(304);
 	expect(again.headers()['cache-control']).toMatch(/^private/);
 
+	// Off the public page again: the anonymous suites open the first tile there.
+	await saveSettings(page, collection, { visibility: 'private' });
 	await visitor.dispose();
 });
