@@ -31,20 +31,35 @@ export function runMigrations(client: SqliteShim, migrationsDir = MIGRATIONS_DIR
 
 	if (!existsSync(migrationsDir)) return [];
 
-	const applied = new Set(
-		(client.prepare('SELECT name FROM _migrations').all() as { name: string }[]).map((r) => r.name)
-	);
+	const isApplied = client.prepare('SELECT 1 FROM _migrations WHERE name = ?');
 
-	const pending = readdirSync(migrationsDir)
+	const files = readdirSync(migrationsDir)
 		.filter((f) => f.endsWith('.sql'))
-		.sort() // drizzle-kit zero-pads a sequence prefix, so lexical order is correct
-		.filter((f) => !applied.has(f));
+		.sort(); // drizzle-kit zero-pads a sequence prefix, so lexical order is correct
 
-	for (const file of pending) {
+	const ran: string[] = [];
+
+	for (const file of files) {
+		if (isApplied.get(file)) continue;
+
 		const sql = readFileSync(join(migrationsDir, file), 'utf8');
 
-		client.exec('BEGIN');
+		/**
+		 * `IMMEDIATE`, and then asked again.
+		 *
+		 * Two processes opening a new database together (the server and the seed
+		 * script, or two test files) both find a migration missing. A plain BEGIN
+		 * takes no lock, so both went on to run it and the slower one failed with
+		 * "duplicate column name". Taking the write lock first makes the second
+		 * wait, and by the time it gets the lock the answer has changed.
+		 */
+		client.exec('BEGIN IMMEDIATE');
 		try {
+			if (isApplied.get(file)) {
+				client.exec('COMMIT');
+				continue;
+			}
+
 			// drizzle-kit separates statements with this marker. Splitting on it
 			// rather than on ";" keeps semicolons inside triggers and string
 			// literals intact.
@@ -56,6 +71,7 @@ export function runMigrations(client: SqliteShim, migrationsDir = MIGRATIONS_DIR
 				.prepare('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)')
 				.run(file, Date.now());
 			client.exec('COMMIT');
+			ran.push(file);
 		} catch (err) {
 			try {
 				client.exec('ROLLBACK');
@@ -66,7 +82,7 @@ export function runMigrations(client: SqliteShim, migrationsDir = MIGRATIONS_DIR
 		}
 	}
 
-	return pending;
+	return ran;
 }
 
 /**
