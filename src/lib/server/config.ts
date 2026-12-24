@@ -73,6 +73,33 @@ export const DERIVATIVES_DIR = join(DATA_DIR, 'derivatives');
  */
 export const DERIVATIVE_WIDTHS = [320, 640, 1280, 2048, 3840] as const;
 
+/**
+ * A bucket for originals, when there is one.
+ *
+ * Only ever from the environment. The secret is not something to have in a
+ * database that gets copied about as a backup.
+ */
+function s3() {
+	const bucket = str('S3_BUCKET', '');
+	if (!bucket) return null;
+
+	const accessKeyId = str('S3_ACCESS_KEY_ID', '');
+	const secretAccessKey = str('S3_SECRET_ACCESS_KEY', '');
+	if (!accessKeyId || !secretAccessKey) {
+		throw new Error('S3_BUCKET needs S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY as well');
+	}
+	const region = str('S3_REGION', 'auto');
+	return {
+		bucket,
+		region,
+		accessKeyId,
+		secretAccessKey,
+		endpoint: str('S3_ENDPOINT', `https://s3.${region}.amazonaws.com`),
+		prefix: str('S3_PREFIX', '')
+	};
+}
+export const S3 = s3();
+
 export type ImageFormat = 'avif' | 'webp' | 'jpeg';
 
 /**
