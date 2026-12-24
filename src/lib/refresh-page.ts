@@ -1,5 +1,6 @@
 import { refreshAll } from '$app/navigation';
 import { navigating } from '$app/state';
+import { reachable } from './reachable';
 
 /**
  * Fetches the current page's data again without anyone noticing.
@@ -17,12 +18,7 @@ import { navigating } from '$app/state';
  * uploads that failed because of it.
  */
 export async function refreshPage(): Promise<void> {
-	try {
-		const answer = await fetch('/robots.txt', { method: 'HEAD', cache: 'no-store' });
-		if (!answer.ok) return;
-	} catch {
-		return;
-	}
+	if (!(await reachable())) return;
 	if (navigating.to) return;
 	await refreshAll();
 }
