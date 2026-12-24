@@ -109,44 +109,43 @@ test('closing returns the viewed photo to the viewport', async ({ page }) => {
 	await expect(page.locator('[data-photo]').last()).toBeInViewport();
 });
 
-test('a modified click still opens a real tab', async ({ page, context }) => {
+test('a modified click is left to the browser', async ({ page }) => {
 	await page.goto('/c/sierra');
+	await page.waitForLoadState('networkidle');
+	await expect(page.locator('[data-photo]').first()).toHaveCSS('opacity', '1');
 
 	/**
-	 * Wait for the arrival animation to finish before clicking.
+	 * Asks whether the click was left alone, rather than waiting for the tab.
 	 *
-	 * `revealGrid` tweens the photographs from `opacity: 0` and a 12px offset, and
-	 * Playwright's actionability checks do not consider opacity — so the click was
-	 * being delivered to a target that was still invisible and still moving. That
-	 * is what made this the flakiest test in the suite; it failed roughly one run
-	 * in three regardless of machine load.
+	 * This used to wait for the new tab itself, and failed one full run in three:
+	 * on a busy machine Chromium sometimes never reports a tab opened in the
+	 * background. Opening it is the browser's job. Ours is not to cancel the
+	 * click, on a real link to the right place, and that has a definite answer.
+	 *
+	 * Listening on the window, so the page's own handlers have all had their say.
 	 */
-	// Generous: this waits out an animation, and on a loaded machine the frames
-	// driving it can be starved well past the default five seconds.
-	await expect(page.locator('[data-photo]').first()).toHaveCSS('opacity', '1', {
-		timeout: 15_000
+	await page.evaluate(() => {
+		const w = window as Window & { __clicks?: boolean[] };
+		w.__clicks = [];
+		window.addEventListener('click', (event) => {
+			w.__clicks!.push(event.defaultPrevented);
+			event.preventDefault();
+		});
 	});
+	const clicks = () => page.evaluate(() => (window as Window & { __clicks?: boolean[] }).__clicks);
 
-	const popup = context.waitForEvent('page');
-	await page
-		.locator('[data-photo] a')
-		.first()
-		.click({ modifiers: ['ControlOrMeta'] });
-	const opened = await popup;
+	const link = page.locator('[data-photo] a').first();
+	expect(await link.getAttribute('href')).toMatch(/^\/c\/sierra\/[a-f0-9-]{36}$/);
 
-	/**
-	 * The overlay must not hijack ctrl/cmd-click.
-	 *
-	 * `waitForURL` with `commit` rather than `toHaveURL`, because ctrl-click opens
-	 * the tab in the *background* and browsers deprioritise loading those — the
-	 * page can sit on `about:blank` for a long time while the foreground tab
-	 * holds the CPU. `toHaveURL` polls for a fully settled load and was timing out
-	 * roughly one run in three, which is what made this the suite's flakiest test.
-	 * The claim being made is that the browser genuinely navigated a new tab to
-	 * the photograph's own URL, and a committed navigation is exactly that.
-	 */
-	await opened.waitForURL(/\/c\/sierra\/[a-f0-9-]{36}$/, { waitUntil: 'commit' });
-	await opened.close();
+	await link.click({ modifiers: ['ControlOrMeta'] });
+	await link.click({ modifiers: ['Shift'] });
+	expect(await clicks()).toEqual([false, false]);
+	await expect(page.locator(VIEWER)).toHaveCount(0);
+
+	// And a plain one is ours, or this would pass with no viewer at all.
+	await link.click();
+	expect(await clicks()).toEqual([false, false, true]);
+	await expect(page.locator(VIEWER)).toBeVisible();
 });
 
 test('the details panel opens and closes', async ({ page }) => {

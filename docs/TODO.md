@@ -146,11 +146,10 @@ were wrong.
 - [x] ~~The viewer was laid out wider than the window in Safari.~~ Every browser
       test ran in Chromium, so nothing noticed. `e2e/safari.e2e.ts` runs in WebKit
 
-- [ ] `viewer.e2e.ts` "a modified click still opens a real tab" fails roughly one
-      run in three. Pre-existing, and hardened twice already — first for clicking
-      through the arrival animation, then for a background tab that stays on
-      `about:blank`. What times out now is `context.waitForEvent('page')`, so the
-      popup is never created at all. Passes alone every time
+- [x] ~~`viewer.e2e.ts` "a modified click still opens a real tab" failed one full
+      run in three.~~ It waited for Chromium to report a background tab, which on
+      a busy machine it sometimes never does. It now checks that the click is
+      left to the browser, which is the part that is ours
 
 - [x] ~~`docs/screenshots` was 13 MB of full-resolution PNGs shown at 380px.~~
       1200px WebP
