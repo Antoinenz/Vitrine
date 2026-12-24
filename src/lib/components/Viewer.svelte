@@ -934,6 +934,14 @@
 		display: grid;
 		grid-template-rows: auto 1fr auto;
 		/*
+		 * The column is held to the window. Left to size itself it follows its
+		 * contents, and the filmstrip's `50%` padding has no width to be half of
+		 * while that is being worked out. Safari answers by making the column wide
+		 * enough for the whole strip, which put the photograph off to the right,
+		 * cut it off, and left Close somewhere past the edge of the screen.
+		 */
+		grid-template-columns: minmax(0, 1fr);
+		/*
 		 * Translucent rather than solid, and warm rather than pure black — the page
 		 * stays faintly visible behind the photograph, so the viewer reads as a
 		 * layer over the gallery instead of a separate screen. The blur keeps the
