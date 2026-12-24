@@ -314,6 +314,63 @@ test('photographs turn up by themselves once they are processed', async ({ page 
 	await expect(page.getByText('processing…')).toHaveCount(0);
 });
 
+test('refreshing for new photographs leaves an open one on screen', async ({ page }) => {
+	await signIn(page);
+	const collection = await makeCollection(page, 'Still Looking');
+	await upload(page, collection, [{ name: 'first.jpg', body: await makeJpeg() }]);
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+
+	await page.locator('[data-photo] a').first().click();
+	await expect(page.locator('.position')).toHaveText('1 / 1');
+
+	await dropFile(page, 'second.jpg', (await makeJpeg(3000, 2000)).toString('base64'));
+	await expect(page.locator('.position')).toHaveText('1 / 2', { timeout: 20_000 });
+	await expect(page.locator('.viewer')).toBeVisible();
+});
+
+test('losing the connection for a moment does not reload the page', async ({ page }) => {
+	await signIn(page);
+	const collection = await makeCollection(page, 'Dropped Line');
+	await page.goto(`/admin/collections/${collection.id}`);
+	await page.waitForLoadState('networkidle');
+	await page.locator('#description').fill('Not saved yet');
+
+	// Down from just after the photograph is safely on the server.
+	let down = false;
+	await page.route('**/*', (route) => (down ? route.abort() : route.continue()));
+	page.on('response', (response) => {
+		if (response.url().includes('/upload?')) down = true;
+	});
+	await page.locator('input[type=file]').setInputFiles({
+		name: 'big.jpg',
+		mimeType: 'image/jpeg',
+		buffer: await makeJpeg(3000, 2000)
+	});
+	await expect(page.getByText('Uploaded', { exact: true })).toBeVisible({ timeout: 15_000 });
+	await page.waitForTimeout(3000);
+
+	await expect(page.locator('#description')).toHaveValue('Not saved yet');
+	await expect(page.locator('aside.panel')).toBeVisible();
+});
+
+test('a link clicked while photographs are being processed still works', async ({ page }) => {
+	await signIn(page);
+	const collection = await makeCollection(page, 'Walk Away');
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+	await dropFile(page, 'big.jpg', (await makeJpeg(6000, 4000)).toString('base64'));
+	await expect(page.getByText('Uploaded', { exact: true })).toBeVisible({ timeout: 15_000 });
+
+	// Slow enough that a refresh is certain to fall due before the page arrives.
+	await page.route('**/admin/collections/**/__data.json*', async (route) => {
+		await new Promise((done) => setTimeout(done, 5000));
+		await route.continue();
+	});
+	await page.getByRole('link', { name: /manage photos/i }).click();
+	await expect(page).toHaveURL(/\/admin\/collections\//, { timeout: 10_000 });
+});
+
 test('refreshing for new photographs leaves half-typed settings alone', async ({ page }) => {
 	await signIn(page);
 	const collection = await makeCollection(page, 'Half Typed');

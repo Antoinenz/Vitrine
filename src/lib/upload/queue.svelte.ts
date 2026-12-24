@@ -1,4 +1,4 @@
-import { invalidateAll } from '$app/navigation';
+import { refreshPage } from '../refresh-page';
 import { imageType } from './files';
 
 /**
@@ -144,7 +144,7 @@ async function pump() {
 	pumping = false;
 	// Refreshes whatever page is showing — the photo grid, the processing badges,
 	// the stack on the artist page — in one round trip.
-	await invalidateAll();
+	await refreshPage();
 }
 
 export function retry(item: UploadItem) {

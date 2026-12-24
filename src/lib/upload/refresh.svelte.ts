@@ -1,4 +1,4 @@
-import { invalidateAll } from '$app/navigation';
+import { refreshPage } from '../refresh-page';
 import { activeCount } from './queue.svelte';
 
 const INTERVAL_MS = 2000;
@@ -16,16 +16,19 @@ const INTERVAL_MS = 2000;
  * it is only ever the artist, only while there is something to wait for, and a
  * stream is one more thing a proxy in front of the gallery could buffer.
  *
+ * Not while files are still going up. If a refresh does go wrong the page is
+ * loaded again, and that would take the rest of the queue with it.
+ *
  * Call during component setup.
  */
 export function refreshWhile(processing: () => boolean) {
-	const waiting = $derived(processing() || activeCount() > 0);
+	const waiting = $derived(processing() && activeCount() === 0);
 
 	$effect(() => {
 		if (!waiting) return;
 
 		const timer = setInterval(() => {
-			if (document.visibilityState === 'visible') void invalidateAll();
+			if (document.visibilityState === 'visible') void refreshPage();
 		}, INTERVAL_MS);
 		return () => clearInterval(timer);
 	});
