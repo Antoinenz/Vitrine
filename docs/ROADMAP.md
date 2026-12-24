@@ -33,7 +33,7 @@ Early development. It works end to end and it has been run in anger by exactly o
 | Reordering collections themselves               | ✅ Drag to arrange, from the context menu                   |
 | Object storage (S3 / R2)                        | ⬜ Planned                                                  |
 | Video                                           | ⬜ Planned                                                  |
-| Watermarking                                    | ⬜ Planned                                                  |
+| Watermarking                                    | ✅ Words or a picture, switched on per collection           |
 | Collaborator accounts                           | ⬜ Considering                                              |
 | Open multi-tenant hosting                       | ❌ Not planned — see below                                  |
 
@@ -52,10 +52,6 @@ That means storage has to stop being a filesystem path and start being an interf
 ### Video
 
 Alongside photographs, in the same collections. The processing queue already survives crashes and resumes at startup, which is the part that matters most when a job takes minutes rather than seconds.
-
-### Automatic watermarking
-
-Applied at rendition time, so the original on disk stays clean and the watermark is a property of what's served. Optional, per collection.
 
 ### Download protection
 
