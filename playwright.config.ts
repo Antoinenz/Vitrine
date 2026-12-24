@@ -21,6 +21,10 @@ export default defineConfig({
 	workers: 1,
 	reporter: process.env.CI ? 'github' : 'list',
 	use: { baseURL: 'http://localhost:4173' },
+	projects: [
+		{ name: 'chromium', use: { browserName: 'chromium' }, testIgnore: '**/safari.e2e.ts' },
+		{ name: 'webkit', use: { browserName: 'webkit' }, testMatch: '**/safari.e2e.ts' }
+	],
 
 	// Seeds over HTTP once the server is up. Playwright starts `webServer` before
 	// global setup, so the endpoints are already listening.
