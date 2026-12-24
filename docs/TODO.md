@@ -167,12 +167,6 @@ were wrong.
 
 Not blocked on effort — blocked on someone deciding.
 
-- [ ] **Collaborator accounts.** A second login for a trusted person: a small
-      group sharing one gallery, or a friend helping with setup. The database
-      carries `owner_id` throughout, so this is a permissions and routing
-      question rather than a migration. It needs a clear answer to "who can do
-      what" before any of it is built.
-
 - [ ] **Signing in from more than one address.** `ORIGIN` is a single value, so
       sign-in works only at the configured address while browsing works from
       anywhere — reaching the gallery over both Tailscale and a public domain

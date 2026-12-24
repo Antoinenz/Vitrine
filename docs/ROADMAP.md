@@ -34,7 +34,7 @@ Early development. It works end to end and it has been run in anger by exactly o
 | Object storage (S3 / R2)                        | ⬜ Planned                                                  |
 | Video                                           | ✅ Where ffmpeg is installed, which it is in the image      |
 | Watermarking                                    | ✅ Words or a picture, switched on per collection           |
-| Collaborator accounts                           | ⬜ Considering                                              |
+| Collaborator accounts                           | ✅ By invitation, as an editor or an admin                  |
 | Open multi-tenant hosting                       | ❌ Not planned — see below                                  |
 
 ### A note on browser extensions
@@ -55,19 +55,10 @@ For artists who want it. Worth being honest about the ceiling: **a browser canno
 
 What is achievable is raising the cost and closing the careless paths — never serving the original, watermarking what is served, capping rendition size, disabling the obvious right-click route. What is not achievable is stopping a determined person, and the documentation will say so rather than implying a guarantee it can't keep.
 
-## Considering
-
-**Collaborator accounts.** Not a hosting platform — a second login for a specific, trusted person:
-
-- A small group of artists working together on one gallery, each with their own sign-in
-- A friend or an admin helping with setup and upkeep, without sharing the owner's password
-
-The database already carries `owner_id` throughout, so this is closer to a routing and permissions question than a migration. What it needs is a clear answer to "who can do what", and that deserves designing rather than accreting.
-
 ## Not planned
 
 **Open multi-tenant hosting.** Vitrine is not going to become a platform where strangers sign up and create accounts on someone else's install.
 
 This is the sort of thing an artist hosts for themselves. That assumption is load-bearing: it's why there's no billing, no quotas, no per-tenant isolation, no abuse handling, no moderation — and why the whole gallery can be one Node process and one SQLite file you back up by copying a folder. Every one of those absences is a feature paid for by not being a platform.
 
-Collaborator logins for people you know are a different thing, and are on the table.
+Accounts for people you know are a different thing. They work on your gallery, and have none of their own.
