@@ -71,21 +71,29 @@ export const GET: RequestHandler = async ({ params, locals, cookies, request }) 
 	}
 
 	/**
-	 * Renditions are immutable: regenerating one writes a new photo id, so a
-	 * given URL's bytes never change. That makes a long, immutable cache safe and
-	 * keeps a large grid from re-requesting on every navigation.
+	 * Renditions are immutable: the same original encoded the same way, so a
+	 * given URL's picture never changes. That makes a long, immutable cache safe
+	 * and keeps a large grid from re-requesting on every navigation.
 	 */
 	const etag = `"${row.derivative.id}"`;
-	if (request.headers.get('if-none-match') === etag) {
-		return new Response(null, { status: 304, headers: { etag } });
-	}
+	/**
+	 * A shared cache answers without asking us, so it may only hold what anyone
+	 * may see. Unlisted work is out, and so is a *public* collection with a share
+	 * password: visibility says it is listed, not that it is open.
+	 *
+	 * `s-maxage` keeps even open work on a short lead at the CDN. A visitor's
+	 * browser can keep its copy for ever, since the bytes never change, but a
+	 * photograph that is trashed or made private has to stop being served, and
+	 * the CDN only finds out when it asks again. That costs one 304 an hour.
+	 */
+	const open = row.collection.visibility === 'public' && !row.collection.passwordHash;
+	const cacheControl = open
+		? 'public, max-age=31536000, s-maxage=3600, immutable'
+		: 'private, max-age=3600';
 
-	const cacheControl =
-		row.collection.visibility === 'public'
-			? 'public, max-age=31536000, immutable'
-			: // Unlisted or password-gated work shouldn't sit in a shared proxy where
-				// it could be served to someone who never passed the check.
-				'private, max-age=3600';
+	if (request.headers.get('if-none-match') === etag) {
+		return new Response(null, { status: 304, headers: { etag, 'cache-control': cacheControl } });
+	}
 
 	return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
 		headers: {
