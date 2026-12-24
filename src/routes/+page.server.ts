@@ -110,7 +110,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 				description: collection.description,
 				visibility: collection.visibility,
 				hasPassword: !!collection.passwordHash,
-				photoCount: owned.filter((p) => p.status === 'ready').length,
+				photographs: owned.filter((p) => p.status === 'ready' && p.kind === 'photo').length,
+				videos: owned.filter((p) => p.status === 'ready' && p.kind === 'video').length,
 				/**
 				 * Owner-only progress. Counted from rows already in memory, so this
 				 * costs nothing, and without it a collection whose photographs are

@@ -14,6 +14,7 @@ import {
 	placeBetween
 } from '$lib/server/photo-store';
 import { markingLeft, retryPhoto, schedule } from '$lib/server/images/worker';
+import { canProcessVideo } from '$lib/server/images/video';
 import { findWatermark } from '$lib/server/marks';
 import { requireOwner, requireOwnedCollectionBySlug } from '$lib/server/guards';
 import { CollectionInputError, saveSettings } from '$lib/server/actions/collection';
@@ -36,6 +37,7 @@ function editing(collection: Collection) {
 		hasPassword: !!collection.passwordHash,
 		watermark: collection.watermark,
 		marking: markingLeft({ collectionId: collection.id }),
+		takesVideos: canProcessVideo(),
 		hasWatermark: !!findWatermark(collection.ownerId),
 		coverPhotoId: collection.coverPhotoId,
 		trashRetentionDays: TRASH_RETENTION_DAYS,

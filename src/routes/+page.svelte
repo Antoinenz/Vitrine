@@ -12,6 +12,7 @@
 	import VisibilityDialog from '$lib/components/VisibilityDialog.svelte';
 	import { visibilityLabel } from '$lib/visibility';
 	import { captureStack, playIntoStack, hasPending } from '$lib/motion/stack-transition';
+	import { countOf } from '$lib/video';
 	import { entrance } from '$lib/motion/entrance';
 	import { motionContext } from '$lib/motion/live.svelte';
 	import OwnerBar from '$lib/components/OwnerBar.svelte';
@@ -924,8 +925,7 @@
 						</h2>
 					{/if}
 					<p class="count">
-						{collection.photoCount}
-						{collection.photoCount === 1 ? 'photograph' : 'photographs'}
+						{countOf(collection.photographs, collection.videos)}
 						<!-- The visibility badge lives in the tile's top right corner. Saying
 						     it twice made the caption busier without saying more. -->
 						{#if data.isOwner && collection.hasPassword}

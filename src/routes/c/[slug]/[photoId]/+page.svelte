@@ -42,6 +42,10 @@
 		<meta name="robots" content="noindex" />
 	{/if}
 	<meta property="og:image" content="{page.url.origin}{data.photos[index].socialSrc}" />
+	{#if data.photos[index].video && data.collection.visibility === 'public'}
+		<meta property="og:video" content="{page.url.origin}{data.photos[index].video?.src}" />
+		<meta property="og:video:type" content="video/mp4" />
+	{/if}
 	<meta property="og:url" content={page.url.href} />
 	<meta name="twitter:card" content="summary_large_image" />
 </svelte:head>

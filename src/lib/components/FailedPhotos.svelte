@@ -4,7 +4,7 @@
 	import { humanSize } from '$lib/human-size';
 
 	/**
-	 * Photographs that arrived and could not be turned into anything to show.
+	 * Photographs and videos that arrived and could not be turned into anything to show.
 	 *
 	 * They have no picture, so they have no place in the grid. This is where they
 	 * are, with the reason, and the two things that can be done about it.
@@ -23,7 +23,7 @@
 <Modal open={open && failed.length > 0} {onClose} title="Couldn’t be processed">
 	<p class="hint">
 		The files are here and undamaged by this. Try again if the reason looks temporary; otherwise
-		export a JPEG and upload that.
+		export a JPEG, or an MP4 for a video, and upload that.
 	</p>
 	<ul>
 		{#each failed as photo (photo.id)}

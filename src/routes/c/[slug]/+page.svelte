@@ -9,6 +9,7 @@
 	import { GRID_SIZES } from '$lib/photo-sizes';
 	import { onMount, tick } from 'svelte';
 	import { enhance } from '$app/forms';
+	import { countOf, lasting } from '$lib/video';
 	import { entrance } from '$lib/motion/entrance';
 	import EmptyState from '$lib/components/EmptyState.svelte';
 	import Uploader from '$lib/components/Uploader.svelte';
@@ -24,6 +25,7 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
+	const videos = $derived(data.photos.filter((p) => p.video).length);
 	const processing = $derived(data.owner?.pending ?? 0);
 	const failed = $derived(data.owner?.failed ?? []);
 	const marking = $derived(data.owner?.marking ?? 0);
@@ -554,8 +556,7 @@
 		<p class="description">{c.description}</p>
 	{/if}
 	<p class="count">
-		{data.photos.length}
-		{data.photos.length === 1 ? 'photograph' : 'photographs'}
+		{countOf(data.photos.length - videos, videos)}
 		{#if c.zipEnabled && data.photos.length > 0}
 			<span class="sep">·</span>
 			<a class="zip" href={resolve('/api/collections/[slug]/download', { slug: c.slug })}>
@@ -583,7 +584,7 @@
 	{#if data.isOwner}
 		<div class="owner-tools">
 			{#if data.photos.length > 0 || processing > 0}
-				<Uploader slug={c.slug} />
+				<Uploader slug={c.slug} videos={data.owner?.takesVideos} />
 			{/if}
 			{#if data.photos.length > 1 && !reordering}
 				<button type="button" onclick={startReordering}>Reorder</button>
@@ -601,7 +602,7 @@
 		open={editingSettings}
 		collection={c}
 		owner={data.owner}
-		photoCount={data.photos.length + failed.length + processing}
+		contents={countOf(data.photos.length - videos + failed.length + processing, videos)}
 		onClose={closeSettings}
 	/>
 	<PhotoDialog photo={captioning} onClose={() => (captioningId = null)} />
@@ -651,12 +652,12 @@
 {#if data.photos.length === 0}
 	{#if data.isOwner}
 		<EmptyState
-			title={processing > 0 ? 'Getting your photographs ready' : 'This collection is empty'}
+			title={processing > 0 ? 'Getting everything ready' : 'This collection is empty'}
 			message={processing > 0
 				? 'They’ll appear here as each one is finished.'
 				: 'Drop photographs anywhere on this page, or choose them below.'}
 		>
-			<Uploader slug={c.slug} />
+			<Uploader slug={c.slug} videos={data.owner?.takesVideos} />
 		</EmptyState>
 	{:else}
 		<!--
@@ -832,6 +833,13 @@
 						fetchpriority={i < 3 ? 'high' : 'auto'}
 						hold={eager !== null && !eager.has(photo.id)}
 					/>
+					{#if photo.video}
+						<span class="film">
+							<span aria-hidden="true">▶</span>
+							<span class="sr-only">Video,</span>
+							{lasting(photo.video.duration)}
+						</span>
+					{/if}
 				</a>
 				{#if photo.caption}
 					<figcaption>{photo.caption}</figcaption>
@@ -854,8 +862,26 @@
 
 <style>
 	figure a {
+		position: relative;
 		display: block;
 		cursor: zoom-in;
+	}
+
+	figure a:has(.film) {
+		cursor: pointer;
+	}
+
+	/* Bottom right, where every other place that shows videos puts it. */
+	.film {
+		position: absolute;
+		right: 0.5rem;
+		bottom: 0.5rem;
+		padding: 0.15rem 0.4rem;
+		font-size: 0.75rem;
+		font-variant-numeric: tabular-nums;
+		color: #fff;
+		background: rgb(0 0 0 / 0.6);
+		pointer-events: none;
 	}
 
 	figure {
