@@ -3,7 +3,6 @@
 	import favicon from '$lib/assets/favicon.svg';
 	import Footer from '$lib/components/Footer.svelte';
 	import UploadOverlay from '$lib/components/UploadOverlay.svelte';
-	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { cancelTransition } from '$lib/motion/stack-transition';
 	import MotionPanel from '$lib/components/MotionPanel.svelte';
