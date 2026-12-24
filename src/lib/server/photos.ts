@@ -92,30 +92,6 @@ export function smallest<T extends { width: number; format: string }>(rows: T[])
 	)[0];
 }
 
-/** A thumbnail for each photograph that has been processed. */
-export function thumbnails(photoIds: string[]): Map<string, string> {
-	const byPhoto = new Map<string, DerivativeRow[]>();
-	if (photoIds.length === 0) return new Map();
-
-	const rows = db
-		.select({
-			photoId: derivatives.photoId,
-			width: derivatives.width,
-			format: derivatives.format
-		})
-		.from(derivatives)
-		.where(inArray(derivatives.photoId, photoIds))
-		.all();
-	for (const row of rows) byPhoto.set(row.photoId, [...(byPhoto.get(row.photoId) ?? []), row]);
-
-	return new Map(
-		[...byPhoto].map(([id, mine]) => {
-			const { width, format } = smallest(mine)!;
-			return [id, `/i/${id}/${width}.${format}`];
-		})
-	);
-}
-
 type DerivativeRow = { photoId: string; width: number; format: string };
 
 function buildSources(photoId: string, rows: DerivativeRow[]): PhotoSource[] {

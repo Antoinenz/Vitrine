@@ -91,7 +91,8 @@ export async function upload(
 		.poll(
 			async () => {
 				const html = await (await page.request.get(`/c/${collection.slug}`)).text();
-				return ids.filter((id) => html.includes(id)).length;
+				// Shown, not merely mentioned: the page also says which one is the cover.
+				return ids.filter((id) => html.includes(`data-photo="${id}"`)).length;
 			},
 			{ timeout: 20_000 }
 		)
