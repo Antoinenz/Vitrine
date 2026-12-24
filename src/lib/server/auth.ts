@@ -87,13 +87,13 @@ export function generateSessionToken(): string {
  * no usable sessions — an attacker would have to invert the hash to mint a
  * cookie. No salt is needed: the token is already high-entropy random.
  */
-function tokenToSessionId(token: string): string {
+export function hashToken(token: string): string {
 	return encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
 }
 
 export function createSession(token: string, userId: string) {
 	const session = {
-		id: tokenToSessionId(token),
+		id: hashToken(token),
 		userId,
 		expiresAt: new Date(Date.now() + SESSION_TTL_MS)
 	};
@@ -109,7 +109,7 @@ export type SessionValidation =
  * extending it if it's more than half-used.
  */
 export function validateSessionToken(token: string): SessionValidation {
-	const sessionId = tokenToSessionId(token);
+	const sessionId = hashToken(token);
 
 	const row = db
 		.select({ session: sessions, user: users })
