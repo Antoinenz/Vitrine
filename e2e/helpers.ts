@@ -1,4 +1,8 @@
 import { expect, type Page } from '@playwright/test';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
 
 /**
@@ -44,6 +48,27 @@ export function jpeg(width = 600, height = 400, camera?: string): Promise<Buffer
 	return image.jpeg().toBuffer();
 }
 
+/** Whether there is an ffmpeg to make videos with, for the tests as for the gallery. */
+export const HAS_FFMPEG = spawnSync('ffmpeg', ['-version']).status === 0;
+
+/** A short film with a sound in it, unlike any other in this run. */
+export function film(seconds = 3, ...how: string[]): Buffer {
+	const dir = mkdtempSync(join(tmpdir(), 'vitrine-e2e-'));
+	const path = join(dir, 'film.mov');
+	shade = (shade + 1) % 256;
+	const colour = `0x${shade.toString(16).padStart(2, '0')}5a8c`;
+	try {
+		execFileSync('ffmpeg', [
+			...['-loglevel', 'error', '-f', 'lavfi', '-i', `color=${colour}:s=640x360:r=25`],
+			...['-f', 'lavfi', '-i', 'sine', '-t', String(seconds)],
+			...['-metadata', 'location=-36.8485+174.7633/', ...how, path]
+		]);
+		return readFileSync(path);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
 /** Where the page's own data names the collection it is about. */
 export const COLLECTION_ID = /collection:\{id:"([0-9a-f-]{36})"/;
 
@@ -75,13 +100,13 @@ export async function saveSettings(
 export async function upload(
 	page: Page,
 	collection: Collection,
-	files: { name: string; body: Buffer }[]
+	files: { name: string; body: Buffer; type?: string }[]
 ): Promise<string[]> {
 	const ids: string[] = [];
-	for (const { name, body } of files) {
+	for (const { name, body, type = 'image/jpeg' } of files) {
 		const res = await page.request.post(
 			`/api/collections/${collection.slug}/upload?name=${encodeURIComponent(name)}`,
-			{ headers: { ...FORM, 'content-type': 'image/jpeg' }, data: body }
+			{ headers: { ...FORM, 'content-type': type }, data: body }
 		);
 		expect(res.ok()).toBe(true);
 		ids.push((await res.json()).id);
@@ -94,7 +119,7 @@ export async function upload(
 				// Shown, not merely mentioned: the page also says which one is the cover.
 				return ids.filter((id) => html.includes(`data-photo="${id}"`)).length;
 			},
-			{ timeout: 20_000 }
+			{ timeout: 30_000 }
 		)
 		.toBe(ids.length);
 
