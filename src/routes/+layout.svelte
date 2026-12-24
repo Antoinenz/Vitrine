@@ -101,10 +101,6 @@
 	colour before hydration. The value is validated as a hex colour when saved,
 	so it can't inject anything into the style attribute.
 -->
-<!--
-	Still suppressed under `/admin`, which is now only the photo workbench —
-	the last piece of the old panel, and the last thing left to bring inline.
--->
 <div
 	class="root"
 	style:--color-accent={data.accentColor ?? undefined}
@@ -133,16 +129,14 @@
 		{/if}
 	{/if}
 
-	{#if !page.url.pathname.startsWith('/admin')}
-		<Footer
-			artist={data.artistName}
-			legal={data.legal}
-			licence={data.licence}
-			note={data.footerNote}
-			links={data.footerLinks}
-			isOwner={data.isOwner}
-		/>
-	{/if}
+	<Footer
+		artist={data.artistName}
+		legal={data.legal}
+		licence={data.licence}
+		note={data.footerNote}
+		links={data.footerLinks}
+		isOwner={data.isOwner}
+	/>
 </div>
 
 <style>
