@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { Readable } from 'node:stream';
 import { MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES } from './config';
 import { canProcessVideo } from './images/video';
 import type { Photo } from './db/schema';
@@ -49,4 +50,27 @@ export function kindOf(contentType: string, bytes: number): Photo['kind'] {
 		error(413, `File is larger than the ${Math.floor(limit / 1024 / 1024)}MB limit`);
 	}
 	return kind;
+}
+
+/**
+ * The body of a request, as something to be written to disk.
+ *
+ * It can fail before anything has begun to read it: the connection goes, or there
+ * is more of it than `BODY_SIZE_LIMIT` allows. An error that nobody is listening
+ * for stops the whole server, so somebody always is. Whoever reads it is still
+ * told.
+ */
+export function bodyOf(request: Request): Readable {
+	if (!request.body) error(400, 'Empty request body');
+	const body = Readable.fromWeb(request.body as never);
+	body.on('error', () => {});
+	return body;
+}
+
+/** Explains a refusal by the server underneath, which only the operator can lift. */
+export function refusedBySize(err: unknown): never {
+	if ((err as { status?: number })?.status === 413) {
+		error(413, 'The server’s own BODY_SIZE_LIMIT does not allow this. See the documentation.');
+	}
+	throw err;
 }

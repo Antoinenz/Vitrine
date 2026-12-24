@@ -1,5 +1,4 @@
 import { error, json } from '@sveltejs/kit';
-import { Readable } from 'node:stream';
 import { and, desc, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
@@ -15,7 +14,7 @@ import {
 } from '$lib/server/storage';
 import { keyBetween } from '$lib/server/sort-key';
 import { schedule } from '$lib/server/images/worker';
-import { kindOf, limitOf, UPLOAD_ID } from '$lib/server/uploads';
+import { bodyOf, kindOf, limitOf, refusedBySize, UPLOAD_ID } from '$lib/server/uploads';
 import { findOwnedById, updateCollection } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
 
@@ -81,19 +80,15 @@ export const POST: RequestHandler = async (event) => {
 			if ((await partSize(part)) !== declared) error(425, 'Some of the file is missing');
 			stored = await storeParts(part, filename);
 		} else {
-			if (!event.request.body) error(400, 'Empty request body');
+			const body = bodyOf(event.request);
 			await requireRoomFor(declared);
-			stored = await storeOriginal(
-				Readable.fromWeb(event.request.body as never),
-				filename,
-				limitOf(kind)
-			);
+			stored = await storeOriginal(body, filename, limitOf(kind));
 		}
 	} catch (err) {
 		if (err instanceof UploadTooLargeError) error(413, err.message);
 		if (err instanceof DiskFullError) error(507, err.message);
 		if (err instanceof Error && /empty/i.test(err.message)) error(400, 'File is empty');
-		throw err;
+		refusedBySize(err);
 	}
 
 	const outcome = db.transaction((tx) => {

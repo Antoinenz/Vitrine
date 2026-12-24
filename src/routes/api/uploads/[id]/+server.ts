@@ -1,5 +1,4 @@
 import { error, json } from '@sveltejs/kit';
-import { Readable } from 'node:stream';
 import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
@@ -15,7 +14,7 @@ import {
 	requireRoomFor,
 	UploadTooLargeError
 } from '$lib/server/storage';
-import { kindOf, limitOf, UPLOAD_ID } from '$lib/server/uploads';
+import { bodyOf, kindOf, limitOf, refusedBySize, UPLOAD_ID } from '$lib/server/uploads';
 
 /**
  * A large file, a piece at a time.
@@ -64,11 +63,10 @@ export const PUT: RequestHandler = async (event) => {
 	if (!Number.isSafeInteger(offset) || offset < 0) error(400, 'Malformed offset');
 
 	const kind = kindOf(event.request.headers.get('content-type') ?? '', offset);
-	if (!event.request.body) error(400, 'Empty request body');
 
 	try {
+		const body = bodyOf(event.request);
 		await requireRoomFor(Number(event.request.headers.get('content-length') ?? 0));
-		const body = Readable.fromWeb(event.request.body as never);
 		return json({ size: await appendPart(part, offset, body, limitOf(kind)) });
 	} catch (err) {
 		// Not a failure. Whoever is sending goes on from where it says.
@@ -76,7 +74,7 @@ export const PUT: RequestHandler = async (event) => {
 		if (err instanceof PartBusyError) error(503, err.message);
 		if (err instanceof UploadTooLargeError) error(413, err.message);
 		if (err instanceof DiskFullError) error(507, err.message);
-		throw err;
+		refusedBySize(err);
 	}
 };
 
