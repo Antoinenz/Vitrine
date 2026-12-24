@@ -34,7 +34,7 @@ npm run test:e2e             # browser tests (builds and serves automatically)
 npm test                     # both
 ```
 
-The unit suite pins `DATA_DIR` to a scratch directory itself, so running it can never touch your development data. The e2e suite builds the app and serves it on port 4173 against a fresh temporary install, seeded over HTTP by `e2e/global-setup.ts`.
+The unit suite pins `DATA_DIR` to a scratch directory itself, so running it can never touch your development data. The e2e suite builds the app and serves it on port 4173 against a fresh temporary install, seeded over HTTP by `e2e/global-setup.ts`. It runs in Chromium, apart from `e2e/safari.e2e.ts`, which runs in WebKit and is where anything specific to Safari belongs.
 
 ### On another machine
 

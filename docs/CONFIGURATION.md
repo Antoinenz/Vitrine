@@ -59,7 +59,7 @@ Caddy has no request body limit by default and needs nothing.
 | `IMAGE_FORMATS`      | `avif,webp` | Rendition formats, most-preferred first. Browsers get the first they support. |
 | `WORKER_CONCURRENCY` | `2`         | Photographs encoded in parallel. The main lever on peak memory.               |
 
-Every upload is resized to a fixed ladder of widths — 320, 640, 1280, 2048 and 3840 pixels — in each format you list. That ladder is not configurable; it is chosen to cover a thumbnail through a 4K display without generating renditions nobody requests.
+Every upload is resized to a fixed ladder of widths — 320, 640, 1280, 2048 and 3840 pixels — in each format you list, plus its own full width when that falls well between two of them. That ladder is not configurable; it is chosen to cover a thumbnail through a 4K display without generating renditions nobody requests.
 
 Each worker holds a decoded bitmap plus its encode buffers, so `WORKER_CONCURRENCY` multiplies memory use during a bulk upload. On a machine with 1–2 GB of RAM, leave it at `2` or drop it to `1`.
 
@@ -159,6 +159,8 @@ Take a backup first. Migrations run forward only; there is no down-migration pat
 **Signing in returns `403 Forbidden`.** Almost always `ORIGIN` not matching the address in your browser's URL bar. The origin check runs before any code that could explain itself, which is why the page shows nothing. See [running behind a proxy or tunnel](#running-behind-a-proxy-or-tunnel).
 
 **Uploads fail with `413`.** `BODY_SIZE_LIMIT` outside Docker, or a reverse proxy's own body limit. See [uploads](#uploads).
+
+**Uploading stops and says the server's disk is full.** An upload is refused once less than 256 MB would be left, because the photograph's renditions and the database need room too. Free some space and press **Try again**: nothing already uploaded is lost, and the rest are waiting.
 
 **Signing in appears to do nothing, with no error.** The browser is discarding the session cookie. Two known causes: a `Secure` cookie served over plain HTTP, and a server clock far enough out that the cookie arrives already expired. Both are handled now — the flag follows the request scheme, and lifetime is sent as a duration rather than an absolute date — but if you see it, check `date` on the server.
 
