@@ -104,6 +104,17 @@ describe('collectionOrder', () => {
 		expect(listed()).toEqual(['recent', 'older']);
 	});
 
+	it('takes no notice of photographs in the trash', () => {
+		collection('a', '2020-01-01');
+		collection('b', '2020-01-01');
+		photo('a1', 'a', '2021-01-01T00:00:00.000Z');
+		photo('b1', 'b', '2022-01-01T00:00:00.000Z');
+		photo('a2', 'a', '2024-01-01T00:00:00.000Z');
+		db.update(photos).set({ deletedAt: new Date() }).where(eq(photos.id, 'a2')).run();
+
+		expect(listed()).toEqual(['b', 'a']);
+	});
+
 	it('lets an explicit date from the artist override the photographs', () => {
 		collection('a', '2020-01-01');
 		collection('b', '2020-01-01', '2030-01-01');

@@ -1,5 +1,6 @@
 import { asc, desc, sql, type SQL } from 'drizzle-orm';
 import { collections, photos } from './db/schema';
+import { photoNotTrashed } from './photo-store';
 
 /**
  * When a collection was *photographed*, as far as the database can tell.
@@ -13,7 +14,7 @@ import { collections, photos } from './db/schema';
  *
  * 1. `datedAt` — the artist said so explicitly, which beats anything derived.
  *    Null unless they have actually set one; see `0004_dated_at_is_an_override`.
- * 2. The latest capture date among the collection's photographs. The *latest*
+ * 2. The latest capture date among the photographs still in it. The *latest*
  *    rather than the earliest or the most recently uploaded, so adding an old
  *    scan to a finished series doesn't drag the whole collection backwards.
  * 3. `createdAt`, for a collection whose photographs carry no EXIF at all —
@@ -35,7 +36,7 @@ export function collectionDate(): SQL {
 	const captured = sql`(
 		select max(cast(strftime('%s', json_extract(${photos.exif}, '$.takenAt')) as integer) * 1000)
 		from ${photos}
-		where ${photos.collectionId} = ${collections.id}
+		where ${photos.collectionId} = ${collections.id} and ${photoNotTrashed}
 	)`;
 
 	return sql`coalesce(${collections.datedAt}, ${captured}, ${collections.createdAt})`;
