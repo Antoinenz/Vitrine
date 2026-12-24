@@ -50,7 +50,8 @@ test('a reload carries on where it left off', async ({ page }) => {
 	await openNew(page, 'Reloaded Halfway');
 
 	// Three on their way and two behind them, none of which will arrive.
-	await page.route(UPLOAD, () => new Promise(() => {}));
+	let held = true;
+	await page.route(UPLOAD, (route) => (held ? new Promise(() => {}) : route.continue()));
 	await choose(page, 5);
 	await expect(panel(page)).toContainText('Uploading 5 of 5');
 	await expect.poll(() => kept(page)).toBe(5);
@@ -60,7 +61,7 @@ test('a reload carries on where it left off', async ({ page }) => {
 		asked.push(dialog.type());
 		void dialog.accept();
 	});
-	await page.unroute(UPLOAD);
+	held = false;
 	await page.reload();
 	expect(asked).toEqual(['beforeunload']);
 
@@ -135,8 +136,7 @@ test('being signed out stops once, and signing in carries on', async ({ page }) 
 	const collection = await openNew(page, 'Session Over');
 
 	await page.context().clearCookies();
-	// Large enough to still be on its way when the refusal comes back.
-	await choose(page, 5, [5000, 3500]);
+	await choose(page, 5, [3000, 2000]);
 	await expect(panel(page)).toContainText('You have been signed out.');
 	await expect(panel(page)).toContainText('Stopped with 5 left to upload');
 
@@ -148,7 +148,7 @@ test('being signed out stops once, and signing in carries on', async ({ page }) 
 	await page.getByRole('button', { name: /sign in/i }).click();
 
 	await expect(page).toHaveURL(`${BASE}/c/${collection.slug}`);
-	await expect(page.locator('[data-photo]')).toHaveCount(5, { timeout: 40_000 });
+	await expect(page.locator('[data-photo]')).toHaveCount(5, { timeout: 20_000 });
 });
 
 test('a full disk stops once, and says so', async ({ page }) => {

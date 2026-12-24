@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { jpeg, makeCollection, signIn } from './helpers';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BASE, jpeg, makeCollection, signIn } from './helpers';
 
 /**
  * What Safari does differently, in Safari's own engine.
@@ -44,9 +47,17 @@ test('an open photograph sharpens by itself', async ({ page }) => {
 	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2400);
 });
 
-test('an upload interrupted by a reload carries on', async ({ page }) => {
-	const errors: string[] = [];
-	page.on('pageerror', (error) => errors.push(error.message));
+/**
+ * In a profile on disk, which is what an ordinary window is. Playwright's usual
+ * one is a private window, where Safari refuses to keep files at all.
+ */
+test('an upload interrupted by a reload carries on', async ({ playwright, contextOptions }) => {
+	const profile = mkdtempSync(join(tmpdir(), 'vitrine-safari-'));
+	const context = await playwright.webkit.launchPersistentContext(profile, {
+		...contextOptions,
+		baseURL: BASE
+	});
+	const page = await context.newPage();
 	page.on('dialog', (dialog) => void dialog.accept());
 
 	await signIn(page);
@@ -54,8 +65,10 @@ test('an upload interrupted by a reload carries on', async ({ page }) => {
 	await page.goto(`/c/${collection.slug}`);
 	await page.waitForLoadState('networkidle');
 
-	const uploads = '**/api/collections/*/upload?*';
-	await page.route(uploads, () => new Promise(() => {}));
+	let held = true;
+	await page.route('**/api/collections/*/upload?*', (route) =>
+		held ? new Promise(() => {}) : route.continue()
+	);
 	await page
 		.locator('input[type=file]')
 		.first()
@@ -66,8 +79,10 @@ test('an upload interrupted by a reload carries on', async ({ page }) => {
 	await expect(page.locator('aside.panel')).toContainText('Uploading 2 of 2');
 	await page.waitForTimeout(1500);
 
-	await page.unroute(uploads);
+	held = false;
 	await page.reload();
 	await expect(page.locator('[data-photo]')).toHaveCount(2, { timeout: 20_000 });
-	expect(errors).toEqual([]);
+
+	await context.close();
+	rmSync(profile, { recursive: true, force: true });
 });

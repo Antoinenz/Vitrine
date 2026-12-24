@@ -23,7 +23,16 @@ export default defineConfig({
 	use: { baseURL: 'http://localhost:4173' },
 	projects: [
 		{ name: 'chromium', use: { browserName: 'chromium' }, testIgnore: '**/safari.e2e.ts' },
-		{ name: 'webkit', use: { browserName: 'webkit' }, testMatch: '**/safari.e2e.ts' }
+		{
+			name: 'webkit',
+			testMatch: '**/safari.e2e.ts',
+			/**
+			 * Without the motion, which is tested in Chromium. WebKit draws it on the
+			 * CPU here, and on a machine without a GPU can go two seconds between
+			 * frames, so an animation under test is one that has not started.
+			 */
+			use: { browserName: 'webkit', contextOptions: { reducedMotion: 'reduce' } }
+		}
 	],
 
 	// Seeds over HTTP once the server is up. Playwright starts `webServer` before
