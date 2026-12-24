@@ -13,7 +13,6 @@ import {
 } from '$lib/server/storage';
 import { keyBetween } from '$lib/server/sort-key';
 import { schedule } from '$lib/server/images/worker';
-import { READS_HEIC } from '$lib/server/images/process';
 import { MAX_UPLOAD_BYTES } from '$lib/server/config';
 import { findOwnedById, updateCollection } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
@@ -63,12 +62,6 @@ export const POST: RequestHandler = async (event) => {
 	const type = contentType.split(';')[0].trim().toLowerCase();
 	if (!ACCEPTED.has(type)) {
 		error(415, `Unsupported image type: ${contentType || 'unknown'}`);
-	}
-
-	// Said now, by name. Accepting it only meant a photograph that uploaded
-	// perfectly and then failed out of sight with a message about codecs.
-	if (!READS_HEIC && (type === 'image/heic' || type === 'image/heif')) {
-		error(415, 'HEIC photographs can’t be read. Export it as a JPEG and upload that.');
 	}
 
 	/**
