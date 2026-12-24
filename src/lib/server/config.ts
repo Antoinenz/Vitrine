@@ -99,6 +99,21 @@ export const MAX_UPLOAD_BYTES = int('MAX_UPLOAD_MB', 100) * 1024 * 1024;
  */
 export const WORKER_CONCURRENCY = int('WORKER_CONCURRENCY', 2);
 
+/**
+ * Where to ask what the newest version is, and the key it has to be signed with.
+ *
+ * Changed by a fork that makes releases of its own. `UPDATE_FEED=off` means never
+ * asking, for an install that is kept up to date some other way.
+ */
+export const UPDATE_FEED = str(
+	'UPDATE_FEED',
+	'https://api.github.com/repos/Antoinenz/Vitrine/releases/latest'
+);
+export const UPDATE_PUBLIC_KEY = str(
+	'UPDATE_PUBLIC_KEY',
+	'MCowBQYDK2VwAyEAkqG7GqGO5SjDVA9tYOu8kxnZaS2DSTDb1rvdtGYBHj8='
+);
+
 /** Session lifetime, and the point at which an active session is renewed. */
 export const SESSION_TTL_MS = int('SESSION_TTL_DAYS', 30) * 24 * 60 * 60 * 1000;
 
