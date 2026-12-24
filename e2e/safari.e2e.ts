@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { jpeg, makeCollection, signIn } from './helpers';
 
 /**
  * What Safari does differently, in Safari's own engine.
@@ -41,4 +42,32 @@ test('an open photograph sharpens by itself', async ({ page }) => {
 	await expect(img).toHaveAttribute('src', /\/2048\.webp$/, { timeout: 10_000 });
 	await expect(img).toBeVisible();
 	expect(await img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2048);
+});
+
+test('an upload interrupted by a reload carries on', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	page.on('dialog', (dialog) => void dialog.accept());
+
+	await signIn(page);
+	const collection = await makeCollection(page, 'Safari Reload');
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+
+	const uploads = '**/api/collections/*/upload?*';
+	await page.route(uploads, () => new Promise(() => {}));
+	await page
+		.locator('input[type=file]')
+		.first()
+		.setInputFiles([
+			{ name: 'one.jpg', mimeType: 'image/jpeg', buffer: await jpeg() },
+			{ name: 'two.jpg', mimeType: 'image/jpeg', buffer: await jpeg() }
+		]);
+	await expect(page.locator('aside.panel')).toContainText('Uploading 2 of 2');
+	await page.waitForTimeout(1500);
+
+	await page.unroute(uploads);
+	await page.reload();
+	await expect(page.locator('[data-photo]')).toHaveCount(2, { timeout: 20_000 });
+	expect(errors).toEqual([]);
 });

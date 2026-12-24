@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { findLicence, DEFAULT_LICENCE } from '$lib/licences';
+	import { activeCount, cancelAll, failedItems } from '$lib/upload/queue.svelte';
 
 	/**
 	 * Site footer.
@@ -39,6 +40,18 @@
 	 * JavaScript.
 	 */
 	const signInHref = $derived(`/login?next=${encodeURIComponent(page.url.pathname)}`);
+
+	/**
+	 * Photographs still waiting to go up are kept in the browser, so that they
+	 * survive a reload. Signing out says this may not be the artist's computer,
+	 * and they should not be left behind on it.
+	 */
+	function signOut(event: SubmitEvent) {
+		if (activeCount() + failedItems().length === 0) return;
+		event.preventDefault();
+		const form = event.currentTarget as HTMLFormElement;
+		void cancelAll().finally(() => form.submit());
+	}
 
 	const year = new Date().getFullYear();
 	const chosen = $derived(findLicence(licence));
@@ -92,7 +105,7 @@
 					Motion
 				</button>
 				<!-- POST, so no page can sign the artist out with an <img> tag. -->
-				<form method="POST" action="/logout">
+				<form method="POST" action="/logout" onsubmit={signOut}>
 					<button type="submit">Sign out</button>
 				</form>
 			{:else}
