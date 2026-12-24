@@ -9,6 +9,7 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
 import type { MarkPosition } from '../../watermark';
+import type { InvitedRole, Role } from '../../roles';
 
 /**
  * Timestamps are stored as INTEGER epoch-milliseconds. SQLite has no native
@@ -23,16 +24,40 @@ const createdAt = () =>
 // Identity
 // ---------------------------------------------------------------------------
 
-export const users = sqliteTable('users', {
+export const users = sqliteTable(
+	'users',
+	{
+		id: text('id').primaryKey(),
+		email: text('email').notNull().unique(),
+		passwordHash: text('password_hash').notNull(),
+		/**
+		 * Set when the account is seeded from ADMIN_PASSWORD on first boot. While
+		 * true the admin UI forces a password change, so a deployment that never
+		 * rotated the bootstrap credential can't sit exposed indefinitely.
+		 */
+		mustChangePassword: integer('must_change_password', { mode: 'boolean' })
+			.notNull()
+			.default(false),
+		/**
+		 * Everything in the gallery belongs to the one owner, whoever put it there.
+		 * The others work on it with them. See `$lib/roles`.
+		 */
+		role: text('role').$type<Role>().notNull().default('editor'),
+		createdAt: createdAt()
+	},
+	(t) => [
+		uniqueIndex('users_one_owner_idx')
+			.on(t.role)
+			.where(sql`${t.role} = 'owner'`)
+	]
+);
+
+/** Accounts that nobody has made yet. */
+export const invites = sqliteTable('invites', {
+	/** The SHA-256 of what is in the link, for the same reason as a session's. */
 	id: text('id').primaryKey(),
-	email: text('email').notNull().unique(),
-	passwordHash: text('password_hash').notNull(),
-	/**
-	 * Set when the account is seeded from ADMIN_PASSWORD on first boot. While
-	 * true the admin UI forces a password change, so a deployment that never
-	 * rotated the bootstrap credential can't sit exposed indefinitely.
-	 */
-	mustChangePassword: integer('must_change_password', { mode: 'boolean' }).notNull().default(false),
+	role: text('role').$type<InvitedRole>().notNull(),
+	expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 	createdAt: createdAt()
 });
 
