@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { makeCollection } from './helpers';
 
 const EMAIL = 'e2e@test.com';
 const PASSWORD = 'rotatedpassword123';
@@ -158,4 +159,52 @@ test('reorder mode makes the tiles draggable and stops them being links', async 
 
 	await page.getByRole('button', { name: 'Done' }).click();
 	await expect(page.locator('.collections.reordering')).toHaveCount(0);
+});
+
+test('a second right-click gets the browser’s own menu', async ({ page }) => {
+	await signIn(page);
+	await page.waitForLoadState('networkidle');
+
+	const stack = page.locator('ul.collections > li').first().locator('.stack');
+	await stack.click({ button: 'right' });
+	await expect(page.getByRole('menu')).toBeVisible();
+
+	// Counted where a page gives up its say: an event nobody has prevented.
+	await page.evaluate(() => {
+		const seen = window as unknown as { native: number };
+		seen.native = 0;
+		window.addEventListener('contextmenu', (e) => {
+			if (!e.defaultPrevented) seen.native++;
+		});
+	});
+
+	const box = (await stack.boundingBox())!;
+	await page.mouse.click(box.x + 10, box.y + 10, { button: 'right' });
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	expect(await page.evaluate(() => (window as unknown as { native: number }).native)).toBe(1);
+});
+
+test('a collection put down where it was picked up changes nothing', async ({ page }) => {
+	await signIn(page);
+	await makeCollection(page, 'Stays Put');
+	await page.goto('/');
+	await page.waitForLoadState('networkidle');
+
+	await page.locator('ul.collections > li').first().locator('.stack').click({ button: 'right' });
+	await page.getByRole('button', { name: 'Reorder collections' }).click();
+
+	let sent = 0;
+	page.on('request', (request) => {
+		if (request.url().includes('reorderCollection')) sent++;
+	});
+	await page.evaluate(() => {
+		const tile = document.querySelector('ul.collections > li')!;
+		const dataTransfer = new DataTransfer();
+		for (const type of ['dragstart', 'dragend']) {
+			tile.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true }));
+		}
+	});
+	await page.waitForTimeout(500);
+	expect(sent).toBe(0);
+	await expect(page.getByText('custom order')).toHaveCount(0);
 });

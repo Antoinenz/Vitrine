@@ -121,6 +121,8 @@
 	 * not feel like dragging.
 	 */
 	let localOrder = $state<string[] | null>(null);
+	/** What it was before this drag, to tell a move from a tile put back. */
+	let orderBefore: string[] = [];
 	let draggingId = $state<string | null>(null);
 	let reorderForm = $state<HTMLFormElement>();
 	let reorderFields = $state({ id: '', before: '', after: '' });
@@ -152,6 +154,7 @@
 	function onDragStart(event: DragEvent, id: string) {
 		draggingId = id;
 		localOrder = tiles.map((c) => c.id);
+		orderBefore = localOrder;
 		// Required for a drag to start at all in Firefox.
 		event.dataTransfer?.setData('text/plain', id);
 		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -184,6 +187,10 @@
 		if (!id || !localOrder) return;
 
 		const at = localOrder.indexOf(id);
+		// Picked up and put down again. Sending it would still switch a gallery
+		// sorted by date over to custom order, for having moved nothing.
+		if (at === orderBefore.indexOf(id)) return;
+
 		reorderFields = {
 			id,
 			before: at > 0 ? localOrder[at - 1] : '',
@@ -615,7 +622,9 @@
 	{#if switchedToCustom}
 		<p class="notice" role="status">
 			Your gallery is now in a custom order rather than sorted by date. You can put it back under
-			<a href={resolve('/settings')}>settings</a>.
+			<button type="button" class="link" onclick={() => (editingProfile = true)}
+				>Edit profile</button
+			>.
 			<button type="button" class="dismiss" onclick={() => (switchedToCustom = false)}>
 				Dismiss
 			</button>
