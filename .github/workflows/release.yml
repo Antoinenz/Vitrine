@@ -79,4 +79,6 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           awk -v heading="## $version" 'index($0, heading) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          # Links into the repository work in the file, but not on the release's page.
+          sed -i "s#](docs/#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/#g" notes.md
           gh release create "$GITHUB_REF_NAME" release/* --title "Vitrine $version" --notes-file notes.md
