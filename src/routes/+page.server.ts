@@ -4,6 +4,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { profiles, users } from '$lib/server/db/schema';
 import { toPhotoViews } from '$lib/server/photos';
+import { findPortrait } from '$lib/server/portrait';
 import { isListed } from '$lib/server/access';
 import { requireOwner } from '$lib/server/guards';
 import { collectionOrder } from '$lib/server/collection-order';
@@ -33,9 +34,20 @@ export const load: PageServerLoad = async ({ locals }) => {
 	// `owner_id` already exists throughout, so serving several artists later is a
 	// routing change rather than a migration.
 	const owner = db.select().from(users).orderBy(asc(users.createdAt)).limit(1).get();
-	if (!owner) return { profile: null, collections: [], isOwner: false, owner: null };
+	if (!owner)
+		return { profile: null, collections: [], isOwner: false, owner: null, portrait: null };
 
 	const profile = db.select().from(profiles).where(eq(profiles.userId, owner.id)).get();
+
+	// The artist sees it even where visitors cannot, so that a portrait whose
+	// collection was made private still shows in the editor it is changed from.
+	const chosen = findPortrait(owner.id);
+	const portrait = chosen?.open ? chosen.src : null;
+	const editing = () => ({
+		profile: loadProfile(owner.id),
+		candidates: avatarCandidates(owner.id),
+		portraitSrc: chosen?.src ?? null
+	});
 
 	// Newest work first, by when it was photographed rather than uploaded.
 	// `collectionDate()` explains the fallback chain.
@@ -60,9 +72,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 			 * and returning early without this would leave the empty page with no
 			 * way forward.
 			 */
-			owner: isOwner
-				? { profile: loadProfile(owner.id), candidates: avatarCandidates(owner.id) }
-				: null
+			portrait,
+			owner: isOwner ? editing() : null
 		};
 	}
 
@@ -124,15 +135,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 		profile: profile ?? null,
 		collections: stacks,
 		isOwner,
+		portrait,
 		/**
 		 * Everything the inline editors need, and nothing a visitor would receive.
 		 * Gated on ownership rather than merely hidden in the markup, so the
 		 * anonymous payload doesn't grow and the portrait candidate list — which
 		 * names photographs — never reaches anyone else.
 		 */
-		owner: isOwner
-			? { profile: loadProfile(owner.id), candidates: avatarCandidates(owner.id) }
-			: null
+		owner: isOwner ? editing() : null
 	};
 };
 

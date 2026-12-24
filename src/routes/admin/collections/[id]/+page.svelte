@@ -169,7 +169,7 @@
 					>
 						{#if photo.status === 'ready'}
 							<img
-								src="/i/{photo.id}/320.webp"
+								src={photo.thumbSrc}
 								alt={photo.altText || photo.originalName}
 								loading="lazy"
 								decoding="async"

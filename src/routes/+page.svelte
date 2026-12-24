@@ -559,6 +559,7 @@
 		onClose={() => (editingProfile = false)}
 		profile={data.owner.profile}
 		candidates={data.owner.candidates}
+		portraitSrc={data.owner.portraitSrc}
 		message={form?.scope === 'profile' ? form.message : null}
 		saved={form?.scope === 'profile' && !!form.saved}
 	/>
@@ -566,15 +567,8 @@
 
 {#if data.profile}
 	<header class="intro" {@attach headerEntrance}>
-		{#if data.profile.avatarPhotoId}
-			<img
-				class="avatar"
-				src="/i/{data.profile.avatarPhotoId}/320.webp"
-				alt={name}
-				width="72"
-				height="72"
-				decoding="async"
-			/>
+		{#if data.portrait}
+			<img class="avatar" src={data.portrait} alt={name} width="72" height="72" decoding="async" />
 		{/if}
 
 		<div class="intro-text">

@@ -919,7 +919,7 @@
 					style:background-color={p.dominantColor}
 					style:aspect-ratio="{p.width} / {p.height}"
 				>
-					<img src="/i/{p.id}/320.webp" alt="" loading="lazy" decoding="async" />
+					<img src={p.thumbSrc} alt="" loading="lazy" decoding="async" />
 				</button>
 			{/each}
 		</nav>

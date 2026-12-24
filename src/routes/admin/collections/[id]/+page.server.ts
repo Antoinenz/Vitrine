@@ -15,6 +15,7 @@ import { retryPhoto } from '$lib/server/images/worker';
 import { slugTaken } from '$lib/server/collections';
 import { updateCollection } from '$lib/server/collections';
 import { VISIBILITIES } from '$lib/visibility';
+import { thumbnails } from '$lib/server/photos';
 import { trash, TRASH_RETENTION_DAYS } from '$lib/server/actions/trash';
 import {
 	findInCollection,
@@ -47,6 +48,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		.orderBy(asc(photos.sortKey))
 		.all();
 
+	const thumbs = thumbnails(rows.map((photo) => photo.id));
+
 	return {
 		collection: {
 			...collection,
@@ -54,7 +57,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			passwordHash: undefined,
 			hasPassword: !!collection.passwordHash
 		},
-		photos: rows,
+		photos: rows.map((photo) => ({ ...photo, thumbSrc: thumbs.get(photo.id) ?? null })),
 		metadataFields: METADATA_FIELDS,
 		// Policy lives on the server; the page only needs to be able to say it.
 		trashRetentionDays: TRASH_RETENTION_DAYS

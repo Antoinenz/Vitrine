@@ -1,10 +1,11 @@
 import { error } from '@sveltejs/kit';
 import sharp from 'sharp';
-import { asc, eq, and } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import { profiles, users, derivatives } from '$lib/server/db/schema';
+import { users } from '$lib/server/db/schema';
 import { derivativePath } from '$lib/server/storage';
+import { findPortrait } from '$lib/server/portrait';
 
 /**
  * The site icon, cut from the artist's portrait.
@@ -13,7 +14,7 @@ import { derivativePath } from '$lib/server/storage';
  * portrait is already chosen — reusing it means there is nothing extra to
  * upload or keep in sync.
  *
- * It is **not** served from `/i/<id>/320.webp`, for two reasons:
+ * It is **not** served from `/i/<id>/<size>`, for two reasons:
  *
  * 1. That rendition is the whole frame. The artist page shows the portrait
  *    through `object-fit: cover` inside a circle, so what the artist thinks of
@@ -43,35 +44,23 @@ export const GET: RequestHandler = async ({ request }) => {
 		.get();
 	if (!owner) error(404);
 
-	const profile = db
-		.select({ avatarPhotoId: profiles.avatarPhotoId })
-		.from(profiles)
-		.where(eq(profiles.userId, owner.id))
-		.get();
-
-	// No portrait chosen: the layout falls back to the bundled mark, so a plain
-	// 404 is the right answer rather than a placeholder.
-	if (!profile?.avatarPhotoId) error(404);
-
 	/**
-	 * Cut from the 320px rendition rather than the original. It is already on
+	 * Cut from the smallest rendition rather than the original. It is already on
 	 * disk, already the right order of magnitude, and decoding a 40-megapixel
 	 * original to produce a 180px square would be absurd. Format is whatever the
 	 * install generates — sharp reads all of them.
+	 *
+	 * No portrait, or one that has been discarded: the layout falls back to the
+	 * bundled mark, so a plain 404 is the right answer rather than a placeholder.
 	 */
-	const source = db
-		.select({ storageKey: derivatives.storageKey, id: derivatives.id })
-		.from(derivatives)
-		.where(and(eq(derivatives.photoId, profile.avatarPhotoId), eq(derivatives.width, 320)))
-		.get();
-
+	const source = findPortrait(owner.id);
 	if (!source) error(404);
 
 	/**
 	 * Renditions are immutable and a new portrait means a new derivative id, so
 	 * the id alone is a sound validator: change the portrait and the tag changes.
 	 */
-	const etag = `"${source.id}"`;
+	const etag = `"${source.derivativeId}"`;
 	if (request.headers.get('if-none-match') === etag) {
 		return new Response(null, { status: 304, headers: { etag } });
 	}

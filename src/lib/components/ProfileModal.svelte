@@ -17,6 +17,7 @@
 		onClose,
 		profile,
 		candidates,
+		portraitSrc = null,
 		message = null,
 		saved = false
 	}: {
@@ -24,6 +25,8 @@
 		onClose: () => void;
 		profile: ProfileView;
 		candidates: AvatarCandidate[];
+		/** The portrait as saved, if it is still there to be shown. */
+		portraitSrc?: string | null;
 		message?: string | null;
 		saved?: boolean;
 	} = $props();
@@ -79,16 +82,10 @@
 		<div class="row">
 			<label for="avatarPhotoId">Portrait</label>
 			<div class="avatar-row">
-				{#if profile.avatarPhotoId}
+				{#if portraitSrc}
 					<!-- The modal is built once and kept in the DOM, so this must not
 						     fetch until it is actually opened. -->
-					<img
-						class="avatar"
-						src="/i/{profile.avatarPhotoId}/320.webp"
-						alt=""
-						loading="lazy"
-						decoding="async"
-					/>
+					<img class="avatar" src={portraitSrc} alt="" loading="lazy" decoding="async" />
 				{/if}
 				<select id="avatarPhotoId" name="avatarPhotoId" value={profile.avatarPhotoId ?? ''}>
 					<option value="">None</option>
