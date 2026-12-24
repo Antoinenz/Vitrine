@@ -242,11 +242,18 @@ function answers() {
 	});
 }
 
+/** What it said was wrong, without where in the code that was. */
+const lastWords = (/** @type {string[]} */ said) =>
+	said
+		.filter((line) => !/^\s+(at |\^)|^Node\.js v/.test(line))
+		.slice(-3)
+		.join(' ');
+
 /** @returns {Promise<string | null>} What is wrong with it, or null once it answers. */
 async function problemWith(/** @type {Server} */ started) {
 	const deadline = Date.now() + START_TIMEOUT_MS;
 	while (Date.now() < deadline) {
-		if (started.done) return `It stopped while starting. ${started.said.slice(-5).join(' ')}`;
+		if (started.done) return `It stopped while starting. ${lastWords(started.said)}`;
 		if ((await answers()) && !started.done) return null;
 		await sleep(250);
 	}
