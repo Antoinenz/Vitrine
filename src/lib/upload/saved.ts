@@ -54,8 +54,18 @@ async function transact<T>(
 	});
 }
 
+/**
+ * Too large to keep a second copy of.
+ *
+ * It would take as long as sending it, and as much of the disk again. A video
+ * this size still survives a dropped connection, and has to be chosen again after
+ * a reload.
+ */
+const MOST_KEPT = 500 * 1024 * 1024;
+
 /** Whether the copy was kept. */
 export async function save(upload: SavedUpload): Promise<boolean> {
+	if (upload.file.size > MOST_KEPT) return false;
 	try {
 		await transact('readwrite', (store) => store.put(upload));
 		return true;

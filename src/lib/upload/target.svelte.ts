@@ -1,5 +1,5 @@
 import { enqueue } from './queue.svelte';
-import { imageType, type Dropped } from './files';
+import { mediaType, type Dropped } from './files';
 
 /**
  * Where a dropped file goes.
@@ -51,7 +51,7 @@ export function setDropTarget(target: DropTarget | null) {
 
 /** Files dropped before a collection existed to put them in. */
 export function hold({ files, folder }: Dropped): number {
-	const incoming = files.filter((f) => imageType(f));
+	const incoming = files.filter((f) => mediaType(f));
 	store.held.push(...incoming);
 	store.folder = folder;
 	return incoming.length;
