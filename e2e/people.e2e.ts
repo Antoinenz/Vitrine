@@ -29,7 +29,7 @@ test('somebody who is invited can edit, and cannot do what cannot be undone', as
 
 	// The private collection is there for them, and so are the tools.
 	await expect(guest.getByText('Worked On Together')).toBeVisible();
-	await expect(guest.getByRole('button', { name: 'New collection' })).toBeVisible();
+	await expect(guest.getByRole('button', { name: 'New collection', exact: true })).toBeVisible();
 	await expect(guest.getByRole('button', { name: 'Edit profile' })).toHaveCount(0);
 	await expect(guest.getByRole('link', { name: 'Site settings' })).toHaveCount(0);
 	const [id] = await upload(guest, collection, [{ name: 'theirs.jpg', body: await jpeg() }]);
