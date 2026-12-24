@@ -44,6 +44,10 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					setupFiles: ['./vitest.setup.ts'],
+					// These encode real photographs and films, often on a machine that is busy
+					// with something else. Being slow there is not a failure.
+					testTimeout: 60_000,
+					hookTimeout: 60_000,
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
