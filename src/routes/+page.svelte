@@ -16,6 +16,7 @@
 	import { motionContext } from '$lib/motion/live.svelte';
 	import OwnerBar from '$lib/components/OwnerBar.svelte';
 
+	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import ProfileModal from '$lib/components/ProfileModal.svelte';
 	import { setDropTarget, heldFolderName } from '$lib/upload/target.svelte';
 	import type { ActionData, PageData } from './$types';
@@ -30,6 +31,8 @@
 	 * to feel immediate.
 	 */
 	let creatingPlaceholder = $state(false);
+
+	refreshWhile(() => data.collections.some((c) => c.pendingCount > 0));
 
 	/**
 	 * Whether this create came from a drop, and so must navigate when it lands.

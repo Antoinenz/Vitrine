@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import Uploader from '$lib/components/Uploader.svelte';
 	import { setDropTarget } from '$lib/upload/target.svelte';
+	import { refreshWhile } from '$lib/upload/refresh.svelte';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -18,6 +19,8 @@
 		setDropTarget({ kind: 'collection', slug: data.collection.slug, title: data.collection.title });
 		return () => setDropTarget(null);
 	});
+
+	refreshWhile(() => data.photos.some((p) => p.status === 'pending' || p.status === 'processing'));
 
 	let confirmingDelete = $state(false);
 	let editingPhoto = $state<string | null>(null);

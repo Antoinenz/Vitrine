@@ -6,7 +6,11 @@ import { profiles, users } from '$lib/server/db/schema';
 import { collectionAccess } from '$lib/server/access';
 import { loadCollectionPhotos } from '$lib/server/photos';
 import { findBySlug, updateCollection } from '$lib/server/collections';
-import { moveToTrash as movePhotosToTrash, findInCollection } from '$lib/server/photo-store';
+import {
+	countUnfinished,
+	findInCollection,
+	moveToTrash as movePhotosToTrash
+} from '$lib/server/photo-store';
 import { requireOwner, requireOwnedCollectionBySlug } from '$lib/server/guards';
 
 export const load: PageServerLoad = async ({ params, locals, cookies, url }) => {
@@ -25,6 +29,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies, url }) => 
 		redirect(303, `/c/${collection.slug}/unlock?next=${encodeURIComponent(url.pathname)}`);
 	}
 
+	const isOwner = locals.user?.id === owner.id;
 	const profile = db.select().from(profiles).where(eq(profiles.userId, owner.id)).get();
 
 	return {
@@ -43,16 +48,17 @@ export const load: PageServerLoad = async ({ params, locals, cookies, url }) => 
 			name: profile?.displayName ?? '',
 			accentColor: profile?.accentColor ?? '#1c1917'
 		},
+		isOwner,
 		/**
-		 * A boolean only, for now: enough to show the artist the way through to the
-		 * photo workbench, which is the last part of the old panel still standing.
+		 * Photographs that are here but cannot be shown yet, or at all. Null for a
+		 * visitor: a gallery does not tell its guests what is missing.
 		 *
-		 * The full owner payload — dated date, metadata fields, whether a share
-		 * password is set, pending and failed counts — arrives with the collection
-		 * editor. It is deliberately not added speculatively, since every field
-		 * here is one a visitor must never receive.
+		 * The rest of the owner payload — dated date, metadata fields, whether a
+		 * share password is set — arrives with the collection editor. It is
+		 * deliberately not added speculatively, since every field here is one a
+		 * visitor must never receive.
 		 */
-		isOwner: locals.user?.id === owner.id
+		unfinished: isOwner ? countUnfinished(collection.id) : null
 	};
 };
 

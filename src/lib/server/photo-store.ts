@@ -100,6 +100,22 @@ export function countForCollection(collectionId: string, runner: Runner = db): n
 	return row?.count ?? 0;
 }
 
+/** Photographs still being processed, and those that could not be. */
+export function countUnfinished(
+	collectionId: string,
+	runner: Runner = db
+): { pending: number; failed: number } {
+	const rows = runner
+		.select({ status: photos.status, n: sql<number>`count(*)` })
+		.from(photos)
+		.where(and(eq(photos.collectionId, collectionId), photoNotTrashed))
+		.groupBy(photos.status)
+		.all();
+	const of = (status: Photo['status']) => rows.find((row) => row.status === status)?.n ?? 0;
+
+	return { pending: of('pending') + of('processing'), failed: of('failed') };
+}
+
 /** Counts for several collections at once. */
 export function countsForCollections(
 	collectionIds: string[],
