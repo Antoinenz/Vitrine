@@ -3,7 +3,14 @@ import { and, eq, inArray, asc } from 'drizzle-orm';
 import { db } from '../db';
 import { photos, derivatives } from '../db/schema';
 import { WORKER_CONCURRENCY } from '../config';
-import { originalPath, derivativeKey, writeDerivative } from '../storage';
+import {
+	originalPath,
+	derivativeKey,
+	derivativePath,
+	deleteDerivatives,
+	exists,
+	writeDerivative
+} from '../storage';
 import { processImage } from './process';
 import { extractExif } from './exif';
 import { photoNotTrashed } from '../photo-store';
@@ -32,12 +39,16 @@ let scheduled = false;
  *
  * Only ever called at startup, when by definition nothing is in flight — so any
  * row still marked `processing` belongs to a previous, dead process.
+ *
+ * Trashed rows too. They will not be processed while they are in the trash, but
+ * one left at `processing` would still be there when it was restored, and stay
+ * "Processing…" for ever.
  */
 export function requeueInterrupted(): number {
 	const stranded = db
 		.select({ id: photos.id })
 		.from(photos)
-		.where(and(eq(photos.status, 'processing'), photoNotTrashed))
+		.where(eq(photos.status, 'processing'))
 		.all();
 
 	if (stranded.length === 0) return 0;
@@ -53,6 +64,51 @@ export function requeueInterrupted(): number {
 		.run();
 
 	return stranded.length;
+}
+
+/**
+ * Queues photographs whose renditions have gone from disk.
+ *
+ * `derivatives/` is documented as disposable: leave it out of a backup, or
+ * delete it after changing `IMAGE_FORMATS`, and it is made again from the
+ * originals. The database has no idea that happened, and goes on calling every
+ * photograph ready while each one answers 404. So it is checked at startup.
+ *
+ * Only where the original is still there. With that gone as well there is
+ * nothing to make a rendition from, and the likelier explanation is a disk that
+ * is not mounted, which is no reason to mark a whole gallery as failed.
+ */
+export async function requeueMissing(): Promise<number> {
+	const keys = new Map<string, string[]>();
+	for (const row of db
+		.select({ photoId: derivatives.photoId, storageKey: derivatives.storageKey })
+		.from(derivatives)
+		.all()) {
+		const list = keys.get(row.photoId) ?? [];
+		list.push(row.storageKey);
+		keys.set(row.photoId, list);
+	}
+
+	const ready = db
+		.select({ id: photos.id, storageKey: photos.storageKey })
+		.from(photos)
+		.where(eq(photos.status, 'ready'))
+		.all();
+
+	let requeued = 0;
+	for (const photo of ready) {
+		const files = keys.get(photo.id) ?? [];
+		const present = await Promise.all(files.map((key) => exists(derivativePath(key))));
+		if (files.length > 0 && present.every(Boolean)) continue;
+		if (!(await exists(originalPath(photo.storageKey)))) continue;
+
+		db.update(photos)
+			.set({ status: 'pending', error: null })
+			.where(and(eq(photos.id, photo.id), eq(photos.status, 'ready')))
+			.run();
+		requeued++;
+	}
+	return requeued;
 }
 
 /**
@@ -85,7 +141,12 @@ async function processOne(photoId: string): Promise<void> {
 		.from(photos)
 		.where(and(eq(photos.id, photoId), photoNotTrashed))
 		.get();
-	if (!photo) return;
+	if (!photo) {
+		// Trashed since it was claimed. Back in the queue, where it waits until it
+		// is restored; left at `processing`, nothing would ever pick it up again.
+		db.update(photos).set({ status: 'pending' }).where(eq(photos.id, photoId)).run();
+		return;
+	}
 
 	const buffer = await readFile(originalPath(photo.storageKey));
 
@@ -109,7 +170,12 @@ async function processOne(photoId: string): Promise<void> {
 
 	// Files are on disk before the transaction, so the database only ever claims
 	// a rendition exists once it actually does.
-	db.transaction((tx) => {
+	const kept = db.transaction((tx) => {
+		// Encoding takes seconds, and the trash can be emptied during them.
+		if (!tx.select({ id: photos.id }).from(photos).where(eq(photos.id, photoId)).get()) {
+			return false;
+		}
+
 		// Clearing first makes reprocessing idempotent — otherwise a re-run would
 		// collide with the unique (photo, width, format) index.
 		tx.delete(derivatives).where(eq(derivatives.photoId, photoId)).run();
@@ -127,7 +193,11 @@ async function processOne(photoId: string): Promise<void> {
 			})
 			.where(eq(photos.id, photoId))
 			.run();
+		return true;
 	});
+
+	// The purge removed the files it could see. These were written after it.
+	if (!kept) await deleteDerivatives(photoId);
 }
 
 async function drain(): Promise<void> {
@@ -174,6 +244,16 @@ export function startWorker(): void {
 		console.log(`[vitrine] Requeued ${requeued} photo(s) interrupted by a restart.`);
 	}
 	schedule();
+
+	// Not waited for: it looks at every file in the gallery, and the server can
+	// answer requests in the meantime.
+	requeueMissing()
+		.then((missing) => {
+			if (missing === 0) return;
+			console.log(`[vitrine] Making renditions again for ${missing} photo(s) missing them.`);
+			schedule();
+		})
+		.catch((err: unknown) => console.error('[vitrine] Could not check for renditions:', err));
 }
 
 /** Re-queues a failed photo, for a manual retry from the admin UI. */
