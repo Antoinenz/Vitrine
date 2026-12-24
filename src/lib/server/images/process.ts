@@ -1,6 +1,7 @@
 import sharp, { type Sharp } from 'sharp';
 import { rgbaToThumbHash } from 'thumbhash';
 import { readable } from './heic';
+import { overlays, type Mark } from './mark';
 import { DERIVATIVE_WIDTHS, IMAGE_FORMATS, type ImageFormat } from '../config';
 
 /**
@@ -95,32 +96,14 @@ export function widthsFor(width: number): number[] {
 	return widths;
 }
 
-async function render(base: Sharp, width: number, format: ImageFormat): Promise<Rendition> {
-	const { data, info } = await ENCODERS[format](
-		base.clone().resize(width, undefined, { withoutEnlargement: true, fit: 'inside' })
-	).toBuffer({ resolveWithObject: true });
-	return { width: info.width, height: info.height, format, data };
+/** A photograph ready to be made smaller: opened, and the right way up. */
+interface Source {
+	base: Sharp;
+	width: number;
+	height: number;
 }
 
-/** One rendition by itself, for a photograph that already has the others. */
-export async function renderOne(
-	input: Buffer,
-	width: number,
-	format: ImageFormat
-): Promise<Rendition> {
-	return render(sharp(await readable(input), { failOn: 'none' }).rotate(), width, format);
-}
-
-/** Width of the JPEG generated for link previews. */
-export const SOCIAL_WIDTH = 1280;
-
-/**
- * Generates every rendition for one image, plus its placeholder data.
- *
- * Never wider than the source — enlarging a
- * photo produces a bigger file that looks worse than the original.
- */
-export async function processImage(input: Buffer): Promise<ProcessedImage> {
+async function open(input: Buffer): Promise<Source> {
 	// `rotate()` with no argument applies the EXIF orientation tag and then drops
 	// it. Without this, a phone photo taken in portrait renders sideways once the
 	// metadata is stripped.
@@ -146,6 +129,59 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
 	if (!width || !height) {
 		throw new Error('Could not read image dimensions — file may not be an image');
 	}
+	return { base, width, height };
+}
+
+/**
+ * Below this a watermark is a smudge, and there is nothing to protect: it is the
+ * size of the prints in a stack. A photograph that has nothing larger is marked
+ * whatever its size.
+ */
+const MARKED_FROM = 640;
+
+async function render(
+	source: Source,
+	target: number,
+	format: ImageFormat,
+	mark: Mark | null
+): Promise<Rendition> {
+	const width = Math.min(target, source.width);
+	let image = source.base.clone().resize(width);
+
+	if (mark && (width >= MARKED_FROM || width === source.width)) {
+		const height = Math.round((source.height * width) / source.width);
+		image = image.composite(await overlays(mark, { width, height }));
+	}
+
+	const { data, info } = await ENCODERS[format](image).toBuffer({ resolveWithObject: true });
+	return { width: info.width, height: info.height, format, data };
+}
+
+/** One rendition by itself, for a photograph that already has the others. */
+export async function renderOne(
+	input: Buffer,
+	width: number,
+	format: ImageFormat,
+	mark: Mark | null = null
+): Promise<Rendition> {
+	return render(await open(input), width, format, mark);
+}
+
+/** Width of the JPEG generated for link previews. */
+export const SOCIAL_WIDTH = 1280;
+
+/**
+ * Generates every rendition for one image, plus its placeholder data.
+ *
+ * Never wider than the source — enlarging a
+ * photo produces a bigger file that looks worse than the original.
+ */
+export async function processImage(
+	input: Buffer,
+	mark: Mark | null = null
+): Promise<ProcessedImage> {
+	const source = await open(input);
+	const { base, width, height } = source;
 
 	const [thumbhash, dominantColor] = await Promise.all([
 		computeThumbhash(base),
@@ -158,7 +194,9 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
 	// parallelism already saturates the CPU. Fanning out here as well would
 	// multiply peak memory by the number of widths for no throughput gain.
 	for (const target of widthsFor(width)) {
-		for (const format of IMAGE_FORMATS) renditions.push(await render(base, target, format));
+		for (const format of IMAGE_FORMATS) {
+			renditions.push(await render(source, target, format, mark));
+		}
 	}
 
 	/**
@@ -171,23 +209,25 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
 	 * that work.
 	 */
 	if (!IMAGE_FORMATS.includes('jpeg')) {
-		renditions.push(await render(base, Math.min(SOCIAL_WIDTH, width), 'jpeg'));
+		renditions.push(await render(source, SOCIAL_WIDTH, 'jpeg', mark));
 	}
 
 	return { width, height, thumbhash, dominantColor, renditions };
 }
 
 /**
- * Re-encodes an original with its metadata removed, for artists who enable
- * downloads but would rather not hand out GPS coordinates.
+ * Re-encodes an original to be handed out, without its metadata, for artists who
+ * enable downloads but would rather not give away GPS coordinates, and with the
+ * watermark where the collection has one.
  *
  * Quality is high because this stands in for "the original file". It is still
  * a re-encode, so it is not bit-identical to what was uploaded — the honest
  * trade for stripping embedded location data.
  */
-export async function stripMetadata(input: Buffer): Promise<Buffer> {
-	return sharp(await readable(input), { failOn: 'none' })
-		.rotate()
+export async function forDownload(input: Buffer, mark: Mark | null = null): Promise<Buffer> {
+	const { base, width, height } = await open(input);
+	return base
+		.composite(mark ? await overlays(mark, { width, height }) : [])
 		.jpeg({ quality: 95, progressive: true, mozjpeg: true })
 		.toBuffer();
 }

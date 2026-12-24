@@ -50,6 +50,13 @@
       "when": 1795344521996,
       "tag": "0007_motion_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798121927817,
+      "tag": "0008_watermark",
+      "breakpoints": true
     }
   ]
 }

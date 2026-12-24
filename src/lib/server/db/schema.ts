@@ -1,5 +1,6 @@
-import { sqliteTable, text, integer, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, blob, text, integer, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
+import type { MarkPosition } from '../../watermark';
 
 /**
  * Timestamps are stored as INTEGER epoch-milliseconds. SQLite has no native
@@ -156,6 +157,9 @@ export const collections = sqliteTable(
 			.notNull()
 			.default(false),
 
+		/** Put the owner's watermark on what visitors are served. See `watermarks`. */
+		watermark: integer('watermark', { mode: 'boolean' }).notNull().default(false),
+
 		/** Allow-list of EXIF fields rendered publicly. */
 		metadataFields: text('metadata_fields', { mode: 'json' })
 			.$type<MetadataField[]>()
@@ -253,6 +257,15 @@ export const photos = sqliteTable(
 		/** Full extracted EXIF. Projected through the allow-list before it leaves the server. */
 		exif: text('exif', { mode: 'json' }).$type<PhotoExif>(),
 
+		/**
+		 * The version of the watermark its renditions carry, or null for none.
+		 *
+		 * Compared with what the collection asks for now to find the photographs that
+		 * have to be made again, and part of the address of every rendition, so that a
+		 * copy cached before the change is never shown after it.
+		 */
+		mark: text('mark'),
+
 		caption: text('caption').notNull().default(''),
 		altText: text('alt_text').notNull().default(''),
 
@@ -302,6 +315,40 @@ export const derivatives = sqliteTable(
 	},
 	(t) => [uniqueIndex('derivatives_photo_width_format_idx').on(t.photoId, t.width, t.format)]
 );
+
+// ---------------------------------------------------------------------------
+// Watermark
+// ---------------------------------------------------------------------------
+
+/**
+ * The mark an artist puts on their photographs, one per artist.
+ *
+ * Always a picture, whether it began as a logo or as words. The browser draws the
+ * words, because it has every typeface and script the artist can type in, and a
+ * server in a container usually has no fonts at all. The words are kept so that
+ * they can be edited.
+ *
+ * In the database rather than a file: it is small, there is one, and it is then
+ * in every backup of the thing that refers to it.
+ */
+export const watermarks = sqliteTable('watermarks', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	/** Empty when it was made from a picture. */
+	text: text('text').notNull().default(''),
+	/** PNG with transparency. */
+	image: blob('image', { mode: 'buffer' }).notNull(),
+	position: text('position').$type<MarkPosition>().notNull(),
+	/** Width as a percentage of the photograph. */
+	size: integer('size').notNull(),
+	/** Percent. */
+	opacity: integer('opacity').notNull(),
+	/** A short hash of all of the above. */
+	version: text('version').notNull()
+});
+
+export type Watermark = typeof watermarks.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // Legal / informational pages

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { readable } from './heic';
-import { processImage, stripMetadata } from './process';
+import { forDownload, processImage } from './process';
 import { extractExif } from './exif';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -43,7 +43,7 @@ describe('HEIC photographs', () => {
 	});
 
 	it('can be handed out as a JPEG without their metadata', async () => {
-		const metadata = await sharp(await stripMetadata(await iphone())).metadata();
+		const metadata = await sharp(await forDownload(await iphone())).metadata();
 		expect(metadata).toMatchObject({ format: 'jpeg', width: 480, height: 640 });
 		expect(metadata.exif).toBeUndefined();
 	});

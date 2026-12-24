@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { db } from './db';
-import { photos, collections, type Photo } from './db/schema';
+import { photos, collections, watermarks, type Photo, type Watermark } from './db/schema';
 import { keyBetween, keysAfter } from './sort-key';
 
 /**
@@ -149,6 +149,57 @@ export function countsForCollections(
 
 	for (const row of rows) counts.set(row.collectionId, row.n);
 	return counts;
+}
+
+// ---------------------------------------------------------------- watermarks
+
+/**
+ * Photographs whose renditions do not carry the watermark they should: made
+ * before it was switched on, changed or switched off.
+ *
+ * Nothing has to be queued when any of that happens. The mark each photograph
+ * carries is written down beside it, so what is left to do is always a question
+ * that can be asked, after a restart as much as before one. The usual answer is
+ * none, and it is a quick one.
+ *
+ * Those in the trash are left until they are restored, which asks again.
+ */
+export function listWronglyMarked(
+	{ collectionId, ownerId }: { collectionId?: string; ownerId?: string } = {},
+	runner: Runner = db
+): { id: string; wanted: string | null }[] {
+	const wanted = sql<
+		string | null
+	>`case when ${collections.watermark} then ${watermarks.version} end`;
+
+	return runner
+		.select({ id: photos.id, wanted })
+		.from(photos)
+		.innerJoin(collections, eq(photos.collectionId, collections.id))
+		.leftJoin(watermarks, eq(watermarks.userId, collections.ownerId))
+		.where(
+			and(
+				eq(photos.status, 'ready'),
+				photoNotTrashed,
+				sql`${photos.mark} is not ${wanted}`,
+				collectionId ? eq(photos.collectionId, collectionId) : undefined,
+				ownerId ? eq(collections.ownerId, ownerId) : undefined
+			)
+		)
+		.orderBy(desc(collections.watermark), asc(photos.sortKey))
+		.all();
+}
+
+/** The watermark a photograph should carry, or null. */
+export function watermarkFor(photoId: string, runner: Runner = db): Watermark | null {
+	const row = runner
+		.select({ watermark: watermarks })
+		.from(photos)
+		.innerJoin(collections, eq(photos.collectionId, collections.id))
+		.innerJoin(watermarks, eq(watermarks.userId, collections.ownerId))
+		.where(and(eq(photos.id, photoId), eq(collections.watermark, true)))
+		.get();
+	return row?.watermark ?? null;
 }
 
 // ---------------------------------------------------------------- trash

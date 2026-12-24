@@ -141,6 +141,91 @@ describe('the worker', () => {
 		for (const file of files('older')) expect(await m.storage.exists(file)).toBe(true);
 	});
 
+	it('puts a watermark on what is already shown, and takes it off again', async () => {
+		await add('p1', 'pending', 900);
+		await add('p2', 'pending', 900);
+		await processed('p1');
+		await processed('p2');
+		const plain = files('p1');
+		const pixel = async (width: number) => {
+			const file = files('p1').find((f) => new RegExp(`/${width}(-\\w+)?\\.webp$`).test(f))!;
+			// The middle, where the mark is.
+			const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({
+				resolveWithObject: true
+			});
+			return data[(Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * 3];
+		};
+		const before = await pixel(900);
+
+		const mark = {
+			userId: 'u1',
+			image: await sharp({
+				create: { width: 80, height: 40, channels: 4, background: '#fff' }
+			})
+				.png()
+				.toBuffer(),
+			position: 'centre' as const,
+			size: 40,
+			opacity: 100,
+			version: 'aaaaaaaa'
+		};
+		m.db.insert(m.schema.watermarks).values(mark).run();
+		// Not one collection has asked for it.
+		expect(m.worker.markingLeft({ ownerId: 'u1' })).toBe(0);
+
+		m.db.update(m.schema.collections).set({ watermark: true }).run();
+		expect(m.worker.markingLeft({ collectionId: 'c1' })).toBe(2);
+		// Not while it is in the trash.
+		m.store.moveToTrash('c1', ['p2']);
+		m.worker.schedule();
+		// On show throughout.
+		expect(status('p1')).toBe('ready');
+		const done = () =>
+			vi.waitFor(
+				async () => {
+					expect(m.worker.markingLeft({ ownerId: 'u1' })).toBe(0);
+					expect(status('p1')).toBe('ready');
+				},
+				{ timeout: 10_000 }
+			);
+		await done();
+
+		expect(await pixel(900)).toBeGreaterThan(before + 100);
+		// Too small for one to be more than a smudge.
+		expect(Math.abs((await pixel(320)) - before)).toBeLessThan(10);
+		// The ones without it are not left lying about.
+		await vi.waitFor(async () => {
+			for (const file of plain) expect(await m.storage.exists(file)).toBe(false);
+		});
+		for (const file of files('p1')) expect(await m.storage.exists(file)).toBe(true);
+		expect(await m.worker.addFullWidths()).toBe(0);
+
+		m.trash.restorePhoto('u1', 'p2');
+		expect(m.worker.markingLeft({ ownerId: 'u1' })).toBe(1);
+		await done();
+		expect(files('p2').every((f) => f.includes('-aaaaaaaa.'))).toBe(true);
+
+		m.db.delete(m.schema.watermarks).run();
+		m.worker.schedule();
+		await done();
+		expect(files('p1').sort()).toEqual(plain.sort());
+		expect(await pixel(900)).toBe(before);
+	});
+
+	it('gives up on a watermark when the original has gone', async () => {
+		await add('p1');
+		await processed('p1');
+		rmSync(join(dir, 'originals'), { recursive: true });
+
+		m.db.update(m.schema.photos).set({ mark: 'aaaaaaaa' }).run();
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+		m.worker.schedule();
+		await vi.waitFor(() => expect(m.worker.markingLeft({ ownerId: 'u1' })).toBe(0));
+		quiet.mockRestore();
+		// Still shown, as it was.
+		expect(status('p1')).toBe('ready');
+	});
+
 	it('picks up a photograph restored before it was processed', async () => {
 		await add('p1', 'processing');
 		m.store.moveToTrash('c1', ['p1']);

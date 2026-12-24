@@ -194,8 +194,16 @@ export function derivativePath(storageKey: string): string {
  * and can be removed with one recursive delete. They're regenerable, so unlike
  * originals there's nothing to gain from content addressing.
  */
-export function derivativeKey(photoId: string, width: number, format: string): string {
-	return join(photoId.slice(0, 2), photoId, `${width}.${format}`);
+export function derivativeKey(
+	photoId: string,
+	width: number,
+	format: string,
+	mark: string | null = null
+): string {
+	// A watermarked file has a name of its own, so that it can be written while the
+	// one it replaces is still being served.
+	const name = mark ? `${width}-${mark}` : width;
+	return join(photoId.slice(0, 2), photoId, `${name}.${format}`);
 }
 
 export async function writeDerivative(storageKey: string, data: Buffer): Promise<number> {
@@ -220,10 +228,17 @@ export async function exists(path: string): Promise<boolean> {
 	}
 }
 
+/** Removes one rendition, once nothing refers to it any more. */
+export async function deleteDerivative(storageKey: string): Promise<void> {
+	await rm(safeJoin(DERIVATIVES_DIR, storageKey), { force: true });
+}
+
 /** Removes every rendition belonging to a photo. */
 export async function deleteDerivatives(photoId: string): Promise<void> {
 	const dir = safeJoin(DERIVATIVES_DIR, join(photoId.slice(0, 2), photoId));
-	await rm(dir, { recursive: true, force: true });
+	// Again if the worker writes another one in the middle of it, when the
+	// directory turns out not to be empty after all.
+	await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 /**

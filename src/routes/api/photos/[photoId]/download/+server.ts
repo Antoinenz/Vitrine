@@ -8,9 +8,10 @@ import { db } from '$lib/server/db';
 import { photos, collections } from '$lib/server/db/schema';
 import { originalPath } from '$lib/server/storage';
 import { collectionAccess } from '$lib/server/access';
-import { stripMetadata } from '$lib/server/images/process';
+import { forDownload } from '$lib/server/images/process';
 import { notTrashed } from '$lib/server/collections';
 import { photoNotTrashed } from '$lib/server/photo-store';
+import { markFor } from '$lib/server/marks';
 import { attachment, withExtension } from '$lib/server/http';
 
 /**
@@ -59,9 +60,13 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	 * That means re-encoding, so the file is no longer bit-identical to what was
 	 * uploaded — the honest cost of not handing out GPS coordinates. It also
 	 * means buffering, so it is only done when actually requested.
+	 *
+	 * The same goes for a watermark, except that the artist gets their own work
+	 * back without one.
 	 */
-	if (collection.stripExifOnDownload) {
-		const cleaned = await stripMetadata(await readFile(path));
+	const mark = isOwner ? null : markFor(collection);
+	if (collection.stripExifOnDownload || mark) {
+		const cleaned = await forDownload(await readFile(path), mark);
 		return new Response(new Uint8Array(cleaned), {
 			headers: {
 				'content-type': 'image/jpeg',

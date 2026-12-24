@@ -92,9 +92,23 @@ export function smallest<T extends { width: number; format: string }>(rows: T[])
 	)[0];
 }
 
+/**
+ * Where a rendition is served from.
+ *
+ * It says which watermark the picture carries, because browsers are told they may
+ * keep a picture for ever. Without that, somebody who had been here before would
+ * go on seeing it as it was.
+ */
+export function renditionUrl(
+	photo: { id: string; mark: string | null },
+	{ width, format }: { width: number; format: string }
+): string {
+	return `/i/${photo.id}/${width}.${format}${photo.mark ? `?m=${photo.mark}` : ''}`;
+}
+
 type DerivativeRow = { photoId: string; width: number; format: string };
 
-function buildSources(photoId: string, rows: DerivativeRow[]): PhotoSource[] {
+function buildSources(photo: Photo, rows: DerivativeRow[]): PhotoSource[] {
 	const byFormat = new Map<string, number[]>();
 	for (const row of rows) {
 		const widths = byFormat.get(row.format) ?? [];
@@ -107,7 +121,7 @@ function buildSources(photoId: string, rows: DerivativeRow[]): PhotoSource[] {
 		srcset: byFormat
 			.get(format)!
 			.sort((a, b) => a - b)
-			.map((w) => `/i/${photoId}/${w}.${format} ${w}w`)
+			.map((width) => `${renditionUrl(photo, { width, format })} ${width}w`)
 			.join(', ')
 	}));
 }
@@ -192,13 +206,12 @@ export function buildPhotoViews(
 		const fallbackFormat =
 			(['jpeg', 'webp', 'avif'] as const).find((f) => widthsFor.has(f)) ?? 'webp';
 		const maxWidth = widest(fallbackFormat) ?? photo.width;
+		const fallback = { width: maxWidth, format: fallbackFormat };
 
 		// Most efficient format for the zoomed view — it's the largest file the
 		// visitor will download, so compression matters more than compatibility.
 		const zoomFormat = FORMAT_ORDER.find((f) => widthsFor.has(f)) ?? fallbackFormat;
 		const zoomWidth = widest(zoomFormat) ?? maxWidth;
-
-		const thumb = smallest(mine);
 
 		const previewFormat = (['webp', 'jpeg', 'avif'] as const).find((f) => widthsFor.has(f));
 		const previewWidths = (previewFormat && widthsFor.get(previewFormat)) ?? [];
@@ -224,13 +237,16 @@ export function buildPhotoViews(
 			// Falls back to the caption so a photo without explicit alt text isn't
 			// announced as nothing at all.
 			alt: photo.altText || photo.caption || '',
-			sources: buildSources(photo.id, mine),
-			src: `/i/${photo.id}/${maxWidth}.${fallbackFormat}`,
+			sources: buildSources(photo, mine),
+			src: renditionUrl(photo, fallback),
 			maxWidth,
-			thumbSrc: `/i/${photo.id}/${thumb?.width ?? maxWidth}.${thumb?.format ?? fallbackFormat}`,
-			previewSrc: `/i/${photo.id}/${previewWidth ?? maxWidth}.${previewFormat ?? fallbackFormat}`,
-			zoomSrc: `/i/${photo.id}/${zoomWidth}.${zoomFormat}`,
-			socialSrc: `/i/${photo.id}/${socialWidth}.${socialFormat}`,
+			thumbSrc: renditionUrl(photo, smallest(mine) ?? fallback),
+			previewSrc: renditionUrl(
+				photo,
+				previewFormat ? { width: previewWidth, format: previewFormat } : fallback
+			),
+			zoomSrc: renditionUrl(photo, { width: zoomWidth, format: zoomFormat }),
+			socialSrc: renditionUrl(photo, { width: socialWidth, format: socialFormat }),
 			exif: projectExif(photo.exif, collection.metadataFields)
 		};
 	});
