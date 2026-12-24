@@ -30,6 +30,10 @@ curl -fsSL "https://nodejs.org/dist/$VERSION/node-$VERSION-linux-$ARCH.tar.xz" |
 export PATH="$WORK/node-$VERSION-linux-$ARCH/bin:$PATH"
 export npm_config_cache="$WORK/npm-cache"
 export PLAYWRIGHT_BROWSERS_PATH="$WORK/browsers"
+# The suites keep their databases in the temporary directory, which is the
+# host's own unless told otherwise.
+export TMPDIR="$WORK/tmp"
+mkdir "$TMPDIR"
 
 git clone -q --filter=blob:none "$REPO" src
 cd src
@@ -45,6 +49,9 @@ case $MODE in
 	test)
 		# The browser first: the unit suite has a browser project of its own.
 		npx playwright install chromium >&2
+		# Half a gigabyte has just been written, and the first test to ask for its
+		# database to be safely on disk would wait behind all of it, past its limit.
+		sync
 		npx vitest run >&2
 		npx playwright test >&2
 		;;
