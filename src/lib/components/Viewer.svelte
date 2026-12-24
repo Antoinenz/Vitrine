@@ -649,6 +649,11 @@
 	});
 
 	function onKeyDown(event: KeyboardEvent) {
+		// With a modifier it belongs to the browser: zooming the page, going back
+		// in history, moving between desktops. Shift is left out because "+" needs
+		// it on most keyboards.
+		if (event.ctrlKey || event.metaKey || event.altKey) return;
+
 		switch (event.key) {
 			case 'ArrowRight':
 				event.preventDefault();

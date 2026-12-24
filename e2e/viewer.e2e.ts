@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { jpeg, makeCollection, signIn, upload } from './helpers';
 
 /**
  * Browser coverage for the photo viewer.
@@ -431,4 +432,57 @@ test('the opening flight runs once, without restarting', async ({ page }) => {
 	 * to each other does not, since a lagged curve can still be monotonic.
 	 */
 	expect(Math.max(...gaps)).toBeLessThan(0.05);
+});
+
+test('shortcuts that belong to the browser are left to it', async ({ page }) => {
+	await page.goto('/c/sierra');
+	await page.waitForLoadState('networkidle');
+	await page.locator('[data-photo] a').nth(1).click();
+	await expect(page.locator('.viewer')).toBeVisible();
+
+	const taken = await page.evaluate(() =>
+		[
+			{ key: '-', ctrlKey: true },
+			{ key: '0', metaKey: true },
+			{ key: 'ArrowLeft', altKey: true },
+			// And one that is ours, or this would pass with no shortcuts at all.
+			{ key: 'ArrowLeft' }
+		].map((init) => {
+			const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+			document.body.dispatchEvent(event);
+			return event.defaultPrevented;
+		})
+	);
+	expect(taken).toEqual([false, false, false, true]);
+});
+
+test('going forward to a photograph that has been discarded shows the collection', async ({
+	page
+}) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+
+	await signIn(page);
+	await expect(page).toHaveURL('/');
+	const collection = await makeCollection(page, 'Gone Forward');
+	await upload(page, collection, [
+		{ name: 'a.jpg', body: await jpeg() },
+		{ name: 'b.jpg', body: await jpeg() }
+	]);
+
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+	await page.locator('[data-photo] a').nth(1).click();
+	await expect(page.locator('.viewer')).toBeVisible();
+	await page.goBack();
+	await expect(page.locator('.viewer')).toHaveCount(0);
+
+	await page.locator('[data-photo] .tick').nth(1).click({ force: true });
+	await page.getByRole('button', { name: 'Move to trash' }).click();
+	await expect(page.locator('[data-photo]')).toHaveCount(1);
+
+	await page.goForward();
+	await page.waitForTimeout(500);
+	await expect(page.locator('.viewer')).toHaveCount(0);
+	expect(errors).toEqual([]);
 });

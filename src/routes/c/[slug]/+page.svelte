@@ -25,7 +25,12 @@
 	 * natural thing. The same URL server-renders as a standalone page when
 	 * opened cold — see `[photoId]/+page.server.ts`.
 	 */
-	const openIndex = $derived(page.state.photo?.index ?? null);
+	const openIndex = $derived.by(() => {
+		const id = page.state.photo?.id;
+		if (!id) return null;
+		const at = data.photos.findIndex((p) => p.id === id);
+		return at === -1 ? null : at;
+	});
 
 	async function openPhoto(event: MouseEvent, index: number) {
 		// Modified clicks and middle-clicks must keep opening a real tab.
