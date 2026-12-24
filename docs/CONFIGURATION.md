@@ -63,6 +63,8 @@ Every upload is resized to a fixed ladder of widths — 320, 640, 1280, 2048 and
 
 Each worker holds a decoded bitmap plus its encode buffers, so `WORKER_CONCURRENCY` multiplies memory use during a bulk upload. On a machine with 1–2 GB of RAM, leave it at `2` or drop it to `1`.
 
+HEIC photographs are decoded one at a time whatever this is set to. A 48-megapixel one takes about 600 MB while it is being opened, and gives it back straight afterwards.
+
 ## Sessions
 
 | Variable           | Default | Notes                           |

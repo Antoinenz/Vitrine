@@ -1,5 +1,6 @@
 import sharp, { type Sharp } from 'sharp';
 import { rgbaToThumbHash } from 'thumbhash';
+import { readable } from './heic';
 import { DERIVATIVE_WIDTHS, IMAGE_FORMATS, type ImageFormat } from '../config';
 
 /**
@@ -78,15 +79,6 @@ async function computeDominantColor(image: Sharp): Promise<string> {
 sharp.concurrency(1);
 
 /**
- * Whether this build of sharp can open an iPhone's HEIC photographs.
- *
- * The one npm installs cannot: the codec is patent-encumbered and left out, so
- * its HEIF support stops at AVIF. A libvips compiled with it can, and says so
- * here, which is why this is asked rather than assumed.
- */
-export const READS_HEIC = !!sharp.format.heif?.input.fileSuffix?.includes('.heic');
-
-/**
  * The widths to make for a photograph this wide.
  *
  * The ladder, and then the photograph's own width when the ladder stops well
@@ -111,8 +103,12 @@ async function render(base: Sharp, width: number, format: ImageFormat): Promise<
 }
 
 /** One rendition by itself, for a photograph that already has the others. */
-export function renderOne(input: Buffer, width: number, format: ImageFormat): Promise<Rendition> {
-	return render(sharp(input, { failOn: 'none' }).rotate(), width, format);
+export async function renderOne(
+	input: Buffer,
+	width: number,
+	format: ImageFormat
+): Promise<Rendition> {
+	return render(sharp(await readable(input), { failOn: 'none' }).rotate(), width, format);
 }
 
 /** Width of the JPEG generated for link previews. */
@@ -128,7 +124,7 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
 	// `rotate()` with no argument applies the EXIF orientation tag and then drops
 	// it. Without this, a phone photo taken in portrait renders sideways once the
 	// metadata is stripped.
-	const base = sharp(input, { failOn: 'none' }).rotate();
+	const base = sharp(await readable(input), { failOn: 'none' }).rotate();
 
 	const metadata = await base.metadata();
 
@@ -190,7 +186,7 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
  * trade for stripping embedded location data.
  */
 export async function stripMetadata(input: Buffer): Promise<Buffer> {
-	return sharp(input, { failOn: 'none' })
+	return sharp(await readable(input), { failOn: 'none' })
 		.rotate()
 		.jpeg({ quality: 95, progressive: true, mozjpeg: true })
 		.toBuffer();
