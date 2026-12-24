@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import { request as httpRequest } from 'node:http';
+import { BASE, jpeg as makeJpeg, makeCollection, upload } from './helpers';
 
 /**
  * Uploading, in a real browser.
@@ -249,4 +251,43 @@ test('a photograph dropped on the gallery is held for a new collection', async (
 	// because a dropped folder is a finished instruction with nothing left to name.
 	await expect(page).toHaveURL(/\/c\//, { timeout: 15_000 });
 	await expect(page.getByText('onto-gallery.jpg')).toBeVisible();
+});
+
+test('a slow upload does not take the cover from a photograph already there', async ({ page }) => {
+	await signIn(page);
+	const collection = await makeCollection(page, 'Cover Race');
+	const cookies = await page.context().cookies();
+
+	/**
+	 * Half a photograph, so the server has read the collection, found it empty,
+	 * and is waiting for the rest. The queue sends three at once, which makes
+	 * this the ordinary case rather than a contrived one.
+	 */
+	const body = await makeJpeg(800, 600);
+	const slow = httpRequest(`${BASE}/api/collections/${collection.slug}/upload?name=slow.jpg`, {
+		method: 'POST',
+		headers: {
+			origin: BASE,
+			cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; '),
+			'content-type': 'image/jpeg',
+			'content-length': body.length
+		}
+	});
+	const answered = new Promise<number>((resolve, reject) => {
+		slow.on('response', (res) => {
+			res.resume();
+			resolve(res.statusCode!);
+		});
+		slow.on('error', reject);
+	});
+	slow.write(body.subarray(0, 100));
+	await page.waitForTimeout(500);
+
+	const [first] = await upload(page, collection, [{ name: 'first.jpg', body: await makeJpeg() }]);
+
+	slow.end(body.subarray(100));
+	expect(await answered).toBe(201);
+
+	const html = await (await page.request.get(`/admin/collections/${collection.id}`)).text();
+	expect(/coverPhotoId:"([^"]+)"/.exec(html)?.[1]).toBe(first);
 });
