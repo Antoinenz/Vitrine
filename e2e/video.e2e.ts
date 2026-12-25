@@ -107,12 +107,17 @@ test('a downloaded video leaves without its metadata when that is asked for', as
 	await saveSettings(page, collection, options);
 	expect(await (await visitor.get(`/api/photos/${id}/download`)).body()).toEqual(original);
 
+	// The film first, and the whole of it as soon as there is a copy.
 	await saveSettings(page, collection, { ...options, stripExifOnDownload: 'on' });
-	const stripped = await visitor.get(`/api/photos/${id}/download`);
-	expect(stripped.headers()['content-disposition']).toContain('a.mp4');
+	const download = () => visitor.get(`/api/photos/${id}/download`);
+	expect((await (await download()).body()).includes(PLACE)).toBe(false);
+	await expect
+		.poll(async () => (await download()).headers()['content-disposition'], { timeout: 20_000 })
+		.toContain('a.mov');
+	const stripped = await download();
 	expect((await stripped.body()).includes(PLACE)).toBe(false);
 	const zip = await (await visitor.get(`/api/collections/${collection.slug}/download`)).body();
-	expect(zip.includes('taken-away/1.mp4')).toBe(true);
+	expect(zip.includes('taken-away/1.mov')).toBe(true);
 	expect(zip.includes(PLACE)).toBe(false);
 
 	// What the artist gets back is what the artist put in.

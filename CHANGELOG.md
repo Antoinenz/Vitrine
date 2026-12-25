@@ -2,6 +2,11 @@
 
 What is new in each version of Vitrine. The newest is at the top.
 
+## Unreleased
+
+- **Videos download at full size**, up to 4K, from collections with a watermark or without metadata. Visitors used to get the 1080p version.
+- **Watermarked photographs keep all their colours** when they are downloaded.
+
 ## 0.1.0
 
 The first numbered version. Installs from before it have to be updated by hand once, as described in [upgrading](docs/CONFIGURATION.md#by-hand).

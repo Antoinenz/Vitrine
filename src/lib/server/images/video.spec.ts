@@ -6,7 +6,15 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FFMPEG_PATH } from '../config';
 import type { Mark } from './mark';
-import { canProcessVideo, detailsFrom, makeFilm, posterOf, probe, servedSize } from './video';
+import {
+	canProcessVideo,
+	detailsFrom,
+	makeCopy,
+	makeFilm,
+	posterOf,
+	probe,
+	servedSize
+} from './video';
 
 describe('servedSize', () => {
 	it('is at most Full HD, whichever way up, and never larger than it was', () => {
@@ -142,6 +150,40 @@ describe.skipIf(!canProcessVideo())('making a film', () => {
 		expect(blue).toBeGreaterThan(red);
 		const [cornerRed, cornerBlue] = pixel(5, 5);
 		expect(cornerRed).toBeGreaterThan(cornerBlue);
+	});
+
+	it('copies a video for download without its metadata and without a loss', async () => {
+		const place = ['-metadata', 'location=-36.8485+174.7633/'];
+		const path = record('taken.mov', '640x480', '-c:v', 'mpeg4', ...place);
+		const to = at('copy.mov');
+		await makeCopy(path, to, await probe(path), null);
+
+		expect(readFileSync(to).includes('-36.8485')).toBe(false);
+		expect(await probe(to)).toMatchObject({ width: 640, height: 480, codec: 'mpeg4', exif: {} });
+		const streams = (file: string) =>
+			execFileSync(FFMPEG_PATH, ['-v', 'error', '-i', file, '-c', 'copy', '-f', 'md5', '-']);
+		expect(streams(to)).toEqual(streams(path));
+	});
+
+	it('puts the watermark in a copy as large as the original', async () => {
+		const path = record('large.mp4', '2560x1440', '-c:v', 'libx264', '-pix_fmt', 'yuv420p');
+		const image = await sharp({
+			create: { width: 200, height: 100, channels: 4, background: '#0000ff' }
+		})
+			.png()
+			.toBuffer();
+		const mark: Mark = { image, position: 'centre', size: 30, opacity: 100, version: 'v' };
+		const to = at('large-copy.mp4');
+		const found = await probe(path);
+		await makeCopy(path, to, found, mark);
+
+		const copy = await probe(to);
+		expect(copy).toMatchObject({ width: 2560, height: 1440, codec: 'h264', sound: found.sound });
+		const [red, , blue] = await sharp(await posterOf(to, copy))
+			.extract({ left: 1280, top: 720, width: 1, height: 1 })
+			.raw()
+			.toBuffer();
+		expect(blue).toBeGreaterThan(red);
 	});
 
 	it('says so when there is nothing to see', async () => {

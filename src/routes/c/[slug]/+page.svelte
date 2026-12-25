@@ -29,7 +29,8 @@
 	const processing = $derived(data.owner?.pending ?? 0);
 	const failed = $derived(data.owner?.failed ?? []);
 	const marking = $derived(data.owner?.marking ?? 0);
-	refreshWhile(() => processing > 0 || marking > 0);
+	const copying = $derived(data.owner?.copying ?? 0);
+	refreshWhile(() => processing > 0 || marking > 0 || copying > 0);
 
 	/**
 	 * Opening a photo pushes its real URL while keeping the grid mounted behind
@@ -572,6 +573,12 @@
 			<span role="status">
 				{data.owner?.watermark ? 'watermarking' : 'removing the watermark from'}
 				{marking}…
+			</span>
+		{/if}
+		{#if copying > 0 && marking === 0}
+			<span class="sep">·</span>
+			<span role="status">
+				making {copying} full-size {copying === 1 ? 'video' : 'videos'} to download…
 			</span>
 		{/if}
 		{#if failed.length > 0}

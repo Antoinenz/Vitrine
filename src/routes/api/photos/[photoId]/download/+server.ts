@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { createReadStream } from 'node:fs';
+import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { readFile, stat } from 'node:fs/promises';
 import { and, eq } from 'drizzle-orm';
@@ -7,6 +8,7 @@ import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { photos, collections } from '$lib/server/db/schema';
 import { derivativePath } from '$lib/server/storage';
+import { videoToHandOut } from '$lib/server/downloads';
 import { hasOriginal, openOriginal, withOriginal } from '$lib/server/originals';
 import { collectionAccess } from '$lib/server/access';
 import { forDownload } from '$lib/server/images/process';
@@ -54,17 +56,18 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 	const change = collection.stripExifOnDownload || !!mark;
 
 	/**
-	 * A video is not made again for each visitor. The film they have been watching
-	 * already has the watermark in it and the metadata left out, so when either is
-	 * asked for, that is what they get. The artist's own is what they uploaded.
+	 * A video is not made again for each visitor. When it has to carry a watermark
+	 * or leave its metadata behind, there is a copy that does. The artist's own is
+	 * what they uploaded.
 	 */
-	const film = photo.kind === 'video' && change && !mayEdit;
-	if (film && !photo.videoKey) error(404);
+	const copied = photo.kind === 'video' && change && !mayEdit;
+	const film = copied ? await videoToHandOut(photo) : null;
+	if (copied && !film) error(404);
 
 	// The stored filename is a content hash, which would be a baffling thing to
 	// find in a downloads folder, so the original upload name is restored.
 	const original = photo.originalName || 'photo.jpg';
-	const name = film ? withExtension(original, '.mp4') : original;
+	const name = film ? withExtension(original, extname(film)) : original;
 
 	/**
 	 * When the artist has asked for it, metadata is stripped on the way out.
@@ -91,13 +94,13 @@ export const GET: RequestHandler = async ({ params, locals, cookies }) => {
 		});
 	}
 
-	const file = film ? await openFilm(photo.videoKey!) : await openOriginal(photo.storageKey);
+	const file = film ? await openFilm(film) : await openOriginal(photo.storageKey);
 	if (!file) error(404);
 
 	// Streamed, so a 60MB original never sits in memory.
 	return new Response(Readable.toWeb(file.body) as ReadableStream, {
 		headers: {
-			'content-type': film ? 'video/mp4' : photo.contentType,
+			'content-type': film?.endsWith('.mp4') ? 'video/mp4' : photo.contentType,
 			'content-length': String(file.size),
 			'content-disposition': attachment(name),
 			'cache-control': 'private, max-age=0'

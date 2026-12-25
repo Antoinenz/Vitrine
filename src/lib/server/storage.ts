@@ -354,6 +354,11 @@ export function filmKey(photoId: string, mark: string | null = null): string {
 	return join(photoId.slice(0, 2), photoId, `film${mark ? `-${mark}` : ''}.mp4`);
 }
 
+/** The full-size video that visitors download. `ext` has its dot. */
+export function copyKey(photoId: string, ext: string, mark: string | null = null): string {
+	return join(photoId.slice(0, 2), photoId, `copy${mark ? `-${mark}` : ''}${ext}`);
+}
+
 /** Runs `make` with a path to write to, and moves what it wrote into place. */
 export async function writeFilm(
 	storageKey: string,

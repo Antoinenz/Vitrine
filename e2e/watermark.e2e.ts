@@ -2,6 +2,20 @@ import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { BASE, jpeg, makeCollection, saveSettings, signIn, upload } from './helpers';
 
+/** What is in a ZIP that is not compressed, from the list at the end of it. */
+function unzip(zip: Buffer): Buffer[] {
+	const files: Buffer[] = [];
+	let at = zip.indexOf('PK\x01\x02', 0, 'latin1');
+	while (at !== -1) {
+		const size = zip.readUInt32LE(at + 24);
+		const local = zip.readUInt32LE(at + 42);
+		const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+		files.push(zip.subarray(start, start + size));
+		at = zip.indexOf('PK\x01\x02', at + 46, 'latin1');
+	}
+	return files;
+}
+
 /** Whether something the size of a watermark is on one picture and not the other. */
 async function differ(a: Buffer, b: Buffer): Promise<boolean> {
 	const raw = (from: Buffer) =>
@@ -19,7 +33,7 @@ test('a watermark is made once and put on the collections that ask for it', asyn
 	const collection = await makeCollection(page, 'Signed Work');
 	const original = await jpeg(900, 600);
 	const [id] = await upload(page, collection, [{ name: 'a.jpg', body: original }]);
-	const options = { visibility: 'unlisted', downloadsEnabled: 'on' };
+	const options = { visibility: 'unlisted', downloadsEnabled: 'on', zipEnabled: 'on' };
 	await saveSettings(page, collection, options);
 
 	const visitor = await playwright.request.newContext({ baseURL: BASE });
@@ -61,6 +75,12 @@ test('a watermark is made once and put on the collections that ask for it', asyn
 	const download = `/api/photos/${id}/download`;
 	expect(await differ(original, await (await visitor.get(download)).body())).toBe(true);
 	expect(await (await page.request.get(download)).body()).toEqual(original);
+
+	// The ZIP too, and as large as it was uploaded.
+	const zip = await visitor.get(`/api/collections/${collection.slug}/download`);
+	const [zipped] = unzip(await zip.body());
+	expect(await sharp(zipped).metadata()).toMatchObject({ width: 900, height: 600 });
+	expect(await differ(original, zipped)).toBe(true);
 
 	await page.getByRole('button', { name: 'Remove it' }).click();
 	await expect.poll(shown, { timeout: 15_000 }).toBe(plain);

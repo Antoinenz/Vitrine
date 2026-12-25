@@ -14,7 +14,7 @@ import {
 	ownerView,
 	placeBetween
 } from '$lib/server/photo-store';
-import { markingLeft, retryPhoto, schedule } from '$lib/server/images/worker';
+import { copiesLeft, markingLeft, retryPhoto, schedule } from '$lib/server/images/worker';
 import { canProcessVideo } from '$lib/server/images/video';
 import { findWatermark } from '$lib/server/marks';
 import { requireEditor, requireOwnedCollectionBySlug } from '$lib/server/guards';
@@ -38,6 +38,7 @@ function editing(collection: Collection) {
 		hasPassword: !!collection.passwordHash,
 		watermark: collection.watermark,
 		marking: markingLeft({ collectionId: collection.id }),
+		copying: copiesLeft(collection.id),
 		takesVideos: canProcessVideo(),
 		hasWatermark: !!findWatermark(collection.ownerId),
 		coverPhotoId: collection.coverPhotoId,
@@ -124,7 +125,7 @@ export const actions: Actions = {
 			throw err;
 		}
 
-		// In case the watermark was switched on or off.
+		// In case the watermark or the downloads were switched on or off.
 		schedule();
 
 		// The page it was sent from is no longer there.
