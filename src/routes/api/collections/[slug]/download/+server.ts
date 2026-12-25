@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { createReadStream } from 'node:fs';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 // archiver 8 is pure ESM and exports format classes rather than the callable
 // factory older versions had; `import archiver from 'archiver'` fails to build.
@@ -12,6 +13,7 @@ import { galleryOwner } from '$lib/server/owner';
 import { db } from '$lib/server/db';
 import { photos } from '$lib/server/db/schema';
 import { derivativePath, exists } from '$lib/server/storage';
+import { videoToHandOut } from '$lib/server/downloads';
 import { hasOriginal, openOriginal, withOriginal } from '$lib/server/originals';
 import { collectionAccess } from '$lib/server/access';
 import { rateLimit, LIMITS } from '$lib/server/rate-limit';
@@ -98,16 +100,16 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 
 	let index = 0;
 	for (const photo of rows) {
-		// A video that has to be without its metadata, or with a watermark, already
-		// exists: it is the one visitors watch.
-		const film = photo.kind === 'video' && change && !mayEdit ? photo.videoKey : null;
+		// A video that has to be without its metadata, or with a watermark, is not
+		// made here: that takes minutes, and has been done.
+		const film = photo.kind === 'video' && change && !mayEdit ? await videoToHandOut(photo) : null;
 		const reencode = change && photo.kind === 'photo';
 
 		index++;
 		const original = photo.originalName.replace(/[/\\]/g, '_').replace(/^\.+/, '');
 		// Stripped and watermarked photographs are re-encoded as JPEG, whatever they were.
 		const own = original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
-		const ext = film ? '.mp4' : reencode ? '.jpg' : own;
+		const ext = film ? extname(film) : reencode ? '.jpg' : own;
 
 		let name = `${base}/${String(index).padStart(pad, '0')}${ext}`;
 		// Defensive: duplicate entry names make some extractors silently drop files.
