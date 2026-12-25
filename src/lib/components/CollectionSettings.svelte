@@ -191,7 +191,8 @@
 					<span>
 						Remove metadata from what is downloaded
 						<span class="hint">
-							Makes a new high-quality JPEG, so it is no longer the exact file you uploaded.
+							Photographs become new high-quality JPEGs, so they are no longer the exact files you
+							uploaded. Videos lose nothing else.
 						</span>
 					</span>
 				</label>
@@ -205,8 +206,7 @@
 						Put your watermark on these photographs
 						<span class="hint">
 							{#if owner.hasWatermark}
-								On what visitors download too, which makes a new high-quality JPEG. The originals
-								are not changed.
+								On what visitors download too, at full size. The originals are not changed.
 							{:else}
 								You have not made one yet. That is done in the
 								<a href="{resolve('/settings')}#watermark">site settings</a>.
