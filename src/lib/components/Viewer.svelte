@@ -7,6 +7,7 @@
 	import { lasting } from '$lib/video';
 	import { PAUSE_MS, pinched, pixels, Swipe, WheelKind } from '$lib/wheel';
 	import { motion } from '$lib/motion/live.svelte';
+	import FileTip from './FileTip.svelte';
 	import { browser } from '$app/environment';
 	import type { PhotoView } from '$lib/server/photos';
 
@@ -932,13 +933,12 @@
 				</button>
 			{/if}
 			{#if downloadsEnabled}
-				<a
-					href={resolve('/api/photos/[photoId]/download', { photoId: photo.id })}
-					download
-					title="Download"
-				>
-					Download
-				</a>
+				{@const href = resolve('/api/photos/[photoId]/download', { photoId: photo.id })}
+				<FileTip {href} align="end">
+					{#snippet children(tip)}
+						<a {href} download aria-describedby={tip}>Download</a>
+					{/snippet}
+				</FileTip>
 			{/if}
 			<button type="button" onclick={animateClose} title="Close (Esc)" class="close">Close</button>
 		</div>
