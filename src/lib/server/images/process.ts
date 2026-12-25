@@ -220,14 +220,19 @@ export async function processImage(
  * enable downloads but would rather not give away GPS coordinates, and with the
  * watermark where the collection has one.
  *
- * Quality is high because this stands in for "the original file". It is still
+ * At full size, in the colours it was taken in and in high quality, because this
+ * stands in for "the original file". It is still
  * a re-encode, so it is not bit-identical to what was uploaded — the honest
  * trade for stripping embedded location data.
  */
 export async function forDownload(input: Buffer, mark: Mark | null = null): Promise<Buffer> {
 	const { base, width, height } = await open(input);
-	return base
+	const { space, icc } = await base.metadata();
+	// A phone sees more colours than sRGB has. For other spaces than RGB the
+	// profile would no longer describe what is in the file.
+	const wide = icc && space === 'srgb';
+	return (wide ? base.keepIccProfile() : base)
 		.composite(mark ? await overlays(mark, { width, height }) : [])
-		.jpeg({ quality: 95, progressive: true, mozjpeg: true })
+		.jpeg({ quality: 95, chromaSubsampling: '4:4:4', progressive: true, mozjpeg: true })
 		.toBuffer();
 }

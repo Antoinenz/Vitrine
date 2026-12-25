@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import sharp from 'sharp';
 import exifr from 'exifr';
 import { thumbHashToRGBA } from 'thumbhash';
-import { processImage, widthsFor } from './process';
+import { forDownload, processImage, widthsFor } from './process';
 import { DERIVATIVE_WIDTHS } from '../config';
 
 /** A gradient rather than a flat fill, so encoders and thumbhash have real signal. */
@@ -127,5 +127,33 @@ describe('processImage', () => {
 
 	it('rejects data that is not an image', async () => {
 		await expect(processImage(Buffer.from('definitely not an image'))).rejects.toThrow();
+	});
+});
+
+describe('forDownload', () => {
+	it('is the full size, in the colours it was taken in', async () => {
+		const taken = await sharp({
+			create: { width: 5000, height: 3000, channels: 3, background: '#e02020' }
+		})
+			.withIccProfile('p3')
+			.withExif({ IFD0: { Model: 'TELLTALE' } })
+			.jpeg({ quality: 100 })
+			.toBuffer();
+		const out = await forDownload(taken);
+
+		const [before, after] = await Promise.all([sharp(taken).metadata(), sharp(out).metadata()]);
+		expect(after).toMatchObject({ width: 5000, height: 3000, chromaSubsampling: '4:4:4' });
+		expect(after.icc).toEqual(before.icc);
+		expect(out.includes('TELLTALE')).toBe(false);
+
+		// The numbers as well as the profile. One without the other is a wrong colour.
+		const pixel = async (from: Buffer) => [
+			...(await sharp(from, { ignoreIcc: true })
+				.extract({ left: 0, top: 0, width: 1, height: 1 })
+				.raw()
+				.toBuffer())
+		];
+		const [a, b] = await Promise.all([pixel(taken), pixel(out)]);
+		a.forEach((value, i) => expect(Math.abs(value - b[i])).toBeLessThan(4));
 	});
 });
