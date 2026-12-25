@@ -4,6 +4,7 @@ What is new in each version of Vitrine. The newest is at the top.
 
 ## Unreleased
 
+- **Captions** can be written while looking at a photograph or video, with several lines and room for a story. They are also what a shared link says about it.
 - **Videos download at full size**, up to 4K, from collections with a watermark or without metadata. Visitors used to get the 1080p version.
 - **Watermarked photographs keep all their colours** when they are downloaded.
 
