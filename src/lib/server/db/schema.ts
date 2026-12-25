@@ -285,6 +285,13 @@ export const photos = sqliteTable(
 		duration: real('duration'),
 		/** The film as it is served: H.264, whatever was uploaded. Null until it is made. */
 		videoKey: text('video_key'),
+		/**
+		 * The video at its full size, for visitors to download where they may not have
+		 * the original as it is. Null when they may, and until it is made.
+		 */
+		copyKey: text('copy_key'),
+		/** How often making that was begun, so that it is not begun for ever. */
+		copyTries: integer('copy_tries').notNull().default(0),
 
 		/** ThumbHash bytes, base64. ~25 bytes: inlined, so placeholders cost no request. */
 		thumbhash: text('thumbhash'),

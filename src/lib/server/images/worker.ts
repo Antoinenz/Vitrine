@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { photos, derivatives, type Photo } from '../db/schema';
 import { IMAGE_FORMATS, WORKER_CONCURRENCY } from '../config';
 import {
+	copyKey,
 	derivativeKey,
 	derivativePath,
 	filmKey,
@@ -11,6 +12,7 @@ import {
 	deleteDerivative,
 	deleteDerivatives,
 	exists,
+	requireRoomFor,
 	writeDerivative
 } from '../storage';
 import { hasOriginal, withOriginal } from '../originals';
@@ -18,9 +20,15 @@ import { sendSoon } from '../moving';
 import { processImage, renderOne, widthsFor } from './process';
 import { readable } from './heic';
 import { extractExif } from './exif';
-import { makeFilm, posterOf, probe } from './video';
+import { copyExtension, makeCopy, makeFilm, posterOf, probe } from './video';
 import type { Mark } from './mark';
-import { listWronglyMarked, photoNotTrashed, watermarkFor } from '../photo-store';
+import {
+	forgetIdleCopies,
+	listCopiesToMake,
+	listWronglyMarked,
+	photoNotTrashed,
+	watermarkFor
+} from '../photo-store';
 
 /**
  * Background generation of renditions.
@@ -107,13 +115,25 @@ export async function requeueMissing(): Promise<number> {
 	}
 
 	const ready = db
-		.select({ id: photos.id, storageKey: photos.storageKey, videoKey: photos.videoKey })
+		.select({
+			id: photos.id,
+			storageKey: photos.storageKey,
+			videoKey: photos.videoKey,
+			copyKey: photos.copyKey
+		})
 		.from(photos)
 		.where(eq(photos.status, 'ready'))
 		.all();
 
 	let requeued = 0;
 	for (const photo of ready) {
+		if (photo.copyKey && !(await exists(derivativePath(photo.copyKey)))) {
+			db.update(photos)
+				.set({ copyKey: null, copyTries: 0 })
+				.where(and(eq(photos.id, photo.id), eq(photos.copyKey, photo.copyKey)))
+				.run();
+		}
+
 		const files = keys.get(photo.id) ?? [];
 		const all = photo.videoKey ? [...files, photo.videoKey] : files;
 		const present = await Promise.all(all.map((key) => exists(derivativePath(key))));
@@ -288,6 +308,86 @@ function claimWronglyMarked(): string | null {
 	return next?.id ?? null;
 }
 
+/** The full-size copy being made, which can be told to stop. */
+let copying: AbortController | null = null;
+
+/** How many videos do not have their full-size copy to download yet. */
+export function copiesLeft(collectionId: string): number {
+	return listCopiesToMake(collectionId).length;
+}
+
+/**
+ * Whether a copy is in the way of a video that nobody can watch yet, or that is
+ * shown with the wrong watermark.
+ */
+function videoWaits(): boolean {
+	const pending = db
+		.select({ id: photos.id })
+		.from(photos)
+		.where(and(eq(photos.status, 'pending'), eq(photos.kind, 'video'), photoNotTrashed))
+		.limit(1)
+		.get();
+	return !!pending || wronglyMarked().some(({ kind }) => kind === 'video');
+}
+
+/**
+ * The next video to make a full-size copy of, once there is nothing else to do.
+ *
+ * It takes longer than anything else here. Until it is there, what visitors
+ * download is the film they have been watching.
+ */
+function claimCopy(): string | null {
+	for (const key of forgetIdleCopies()) void deleteDerivative(key);
+	if (filming.size > 0) return null;
+
+	const [id] = listCopiesToMake();
+	if (!id) return null;
+	// Counted first. If this is what stops the server, nobody can count it later.
+	db.update(photos)
+		.set({ copyTries: sql`${photos.copyTries} + 1` })
+		.where(eq(photos.id, id))
+		.run();
+	filming.add(id);
+	copying = new AbortController();
+	return id;
+}
+
+async function copyOne(photoId: string, { signal }: AbortController): Promise<void> {
+	const photo = db
+		.select()
+		.from(photos)
+		.where(and(eq(photos.id, photoId), photoNotTrashed))
+		.get();
+	const mark = watermarkFor(photoId);
+	if (!photo || (mark?.version ?? null) !== photo.mark) return;
+
+	const key = copyKey(photoId, copyExtension(photo.storageKey, mark), mark?.version);
+	try {
+		await withOriginal(photo.storageKey, async (path) => {
+			await requireRoomFor(photo.bytes * 2);
+			const found = await probe(path);
+			await writeFilm(key, (to) => makeCopy(path, to, found, mark, signal));
+		});
+	} catch (err) {
+		if (!signal.aborted) throw err;
+		// It was asked to make way, which is not a failure.
+		db.update(photos)
+			.set({ copyTries: photo.copyTries - 1 })
+			.where(eq(photos.id, photoId))
+			.run();
+		return;
+	}
+
+	const kept = db
+		.update(photos)
+		.set({ copyKey: key, copyTries: 0 })
+		// Unless it has been given another watermark, or is gone altogether.
+		.where(and(eq(photos.id, photoId), sql`${photos.mark} is ${photo.mark}`))
+		.returning({ id: photos.id })
+		.get();
+	if (!kept) await deleteDerivative(key);
+}
+
 async function processPhoto(path: string, mark: Mark | null) {
 	const buffer = await readFile(path);
 	const [processed, { exif }] = await Promise.all([
@@ -363,6 +463,7 @@ async function processOne(photoId: string): Promise<void> {
 			.all()
 			.map((d) => d.storageKey);
 		if (photo.videoKey) replaced.push(photo.videoKey);
+		if (photo.copyKey) replaced.push(photo.copyKey);
 
 		// Clearing first makes reprocessing idempotent — otherwise a re-run would
 		// collide with the unique (photo, width, format) index.
@@ -379,6 +480,9 @@ async function processOne(photoId: string): Promise<void> {
 				mark: mark?.version ?? null,
 				duration: film?.duration ?? null,
 				videoKey: film?.key ?? null,
+				// Made after this, from the same original.
+				copyKey: null,
+				copyTries: 0,
 				status: 'ready',
 				error: null
 			})
@@ -401,17 +505,25 @@ async function processOne(photoId: string): Promise<void> {
 
 async function drain(): Promise<void> {
 	scheduled = false;
+	if (copying && videoWaits()) copying.abort();
 
 	while (running < WORKER_CONCURRENCY) {
 		const queued = claimNext();
-		const photoId = queued ?? claimWronglyMarked();
+		const marked = queued ? null : claimWronglyMarked();
+		const copied = queued || marked ? null : claimCopy();
+		const photoId = queued ?? marked ?? copied;
 		if (!photoId) return;
 
 		running++;
-		if (!queued) marking.add(photoId);
-		void processOne(photoId)
+		if (marked) marking.add(photoId);
+		void (copied ? copyOne(photoId, copying!) : processOne(photoId))
 			.catch((err: unknown) => {
 				const message = err instanceof Error ? err.message : String(err);
+				if (copied) {
+					// Visitors get the film instead. Tried again, a few times.
+					console.error(`[vitrine] Could not make a full-size copy of ${photoId}: ${message}`);
+					return;
+				}
 				if (!queued) {
 					// It is still shown as it was. Remembered until the next start, or
 					// until the watermark changes.
@@ -432,6 +544,7 @@ async function drain(): Promise<void> {
 				running--;
 				marking.delete(photoId);
 				filming.delete(photoId);
+				if (copied) copying = null;
 				// A slot freed up; there may be more waiting.
 				schedule();
 			});

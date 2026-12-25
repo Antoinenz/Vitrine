@@ -1,4 +1,18 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	lte,
+	or,
+	sql
+} from 'drizzle-orm';
 import { db } from './db';
 import { photos, collections, watermarks, type Photo, type Watermark } from './db/schema';
 import { keyBetween, keysAfter } from './sort-key';
@@ -192,6 +206,66 @@ export function listWronglyMarked(
 		)
 		.orderBy(desc(collections.watermark), asc(photos.sortKey))
 		.all();
+}
+
+/**
+ * Whether visitors can take a collection's videos away, but not as they were
+ * uploaded.
+ */
+const givesCopies = sql`(${collections.downloadsEnabled} or ${collections.zipEnabled})
+	and (${collections.stripExifOnDownload} or ${photos.mark} is not null)`;
+
+/** Something that stops it every time would otherwise be begun for ever. */
+const MOST_TRIES = 3;
+
+/**
+ * Videos that still need their full-size copy for visitors to download.
+ *
+ * Not before they carry the watermark they should. The copy would only have to be
+ * made again.
+ */
+export function listCopiesToMake(collectionId?: string): string[] {
+	return db
+		.select({ id: photos.id })
+		.from(photos)
+		.innerJoin(collections, eq(photos.collectionId, collections.id))
+		.leftJoin(watermarks, eq(watermarks.userId, collections.ownerId))
+		.where(
+			and(
+				eq(photos.kind, 'video'),
+				eq(photos.status, 'ready'),
+				isNull(photos.copyKey),
+				lt(photos.copyTries, MOST_TRIES),
+				photoNotTrashed,
+				isNull(collections.deletedAt),
+				givesCopies,
+				sql`${photos.mark} is case when ${collections.watermark} then ${watermarks.version} end`,
+				collectionId ? eq(photos.collectionId, collectionId) : undefined
+			)
+		)
+		.orderBy(asc(photos.createdAt))
+		.all()
+		.map(({ id }) => id);
+}
+
+/**
+ * Forgets the copies nobody can download any more, and says which files they were.
+ *
+ * They are as large as the originals. This is also what gives one that could not be
+ * made another chance: switch the downloads off and on.
+ */
+export function forgetIdleCopies(): string[] {
+	const idle = db
+		.select({ id: photos.id, copyKey: photos.copyKey })
+		.from(photos)
+		.innerJoin(collections, eq(photos.collectionId, collections.id))
+		// In the trash as well, so that what comes back out of it is right.
+		.where(and(or(isNotNull(photos.copyKey), gt(photos.copyTries, 0)), sql`not (${givesCopies})`))
+		.all();
+	for (const { id } of idle) {
+		db.update(photos).set({ copyKey: null, copyTries: 0 }).where(eq(photos.id, id)).run();
+	}
+	return idle.flatMap(({ copyKey }) => copyKey ?? []);
 }
 
 /** The watermark a photograph should carry, or null. */

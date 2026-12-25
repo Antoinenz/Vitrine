@@ -20,6 +20,7 @@ const noFfmpeg = spawnSync('ffmpeg', ['-version']).status !== 0;
 
 type Modules = {
 	worker: typeof import('./worker');
+	video: typeof import('./video');
 	storage: typeof import('../storage');
 	trash: typeof import('../actions/trash');
 	store: typeof import('../photo-store');
@@ -33,6 +34,7 @@ beforeAll(async () => {
 	process.env.IMAGE_FORMATS = 'webp';
 	m = {
 		worker: await import('./worker'),
+		video: await import('./video'),
 		storage: await import('../storage'),
 		trash: await import('../actions/trash'),
 		store: await import('../photo-store'),
@@ -64,7 +66,8 @@ async function add(
 		(await sharp({ create: { width, height: 500, channels: 3, background: '#357' } })
 			.jpeg()
 			.toBuffer());
-	const stored = await m.storage.storeOriginal(Readable.from([body]), `${id}.jpg`);
+	const name = `${id}.${film ? 'mp4' : 'jpg'}`;
+	const stored = await m.storage.storeOriginal(Readable.from([body]), name);
 	m.db
 		.insert(m.schema.photos)
 		.values({
@@ -72,8 +75,8 @@ async function add(
 			collectionId: 'c1',
 			kind: film ? 'video' : 'photo',
 			storageKey: stored.storageKey,
-			originalName: `${id}.jpg`,
-			contentType: 'image/jpeg',
+			originalName: name,
+			contentType: film ? 'video/mp4' : 'image/jpeg',
 			bytes: body.length,
 			sortKey: 'a0',
 			status
@@ -260,10 +263,10 @@ describe('the worker', () => {
 });
 
 describe('videos', () => {
-	const film = () => {
+	const film = (size = '640x360', seconds = 2) => {
 		const path = join(dir, 'film.mp4');
 		execFileSync('ffmpeg', [
-			...['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=640x360:r=10:d=2'],
+			...['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=s=${size}:r=10:d=${seconds}`],
 			...['-pix_fmt', 'yuv420p', path]
 		]);
 		return readFileSync(path);
@@ -283,6 +286,94 @@ describe('videos', () => {
 		// The film is as disposable as the renditions are, and made again as they are.
 		rmSync(m.storage.derivativePath(made.videoKey!));
 		expect(await m.worker.requeueMissing()).toBe(1);
+	});
+
+	const set = (values: Partial<typeof m.schema.collections.$inferInsert>) => {
+		m.db.update(m.schema.collections).set(values).run();
+		m.worker.schedule();
+	};
+	const copy = (id: string) => {
+		const { copyKey } = row(id);
+		return copyKey && m.storage.derivativePath(copyKey);
+	};
+	const watermark = async () => {
+		const image = await sharp({
+			create: { width: 40, height: 20, channels: 4, background: '#fff' }
+		})
+			.png()
+			.toBuffer();
+		m.db
+			.insert(m.schema.watermarks)
+			.values({ userId: 'u1', image, position: 'centre', size: 30, opacity: 80, version: 'v1' })
+			.run();
+	};
+
+	it.skipIf(noFfmpeg)(
+		'have a full-size copy where visitors may not have the original',
+		async () => {
+			await add('v3', 'pending', 0, film('2560x1440'));
+			m.worker.schedule();
+			await expect.poll(() => status('v3'), { timeout: 30_000 }).toBe('ready');
+			expect(m.store.listCopiesToMake()).toEqual([]);
+
+			// Without its metadata: a file of its own, and the same picture.
+			set({ downloadsEnabled: true, stripExifOnDownload: true });
+			await expect.poll(() => copy('v3'), { timeout: 30_000 }).toMatch(/copy\.mp4$/);
+			const bare = copy('v3')!;
+			expect(await m.video.probe(bare)).toMatchObject({ width: 2560, height: 1440 });
+
+			await watermark();
+			set({ watermark: true });
+			await expect.poll(() => copy('v3'), { timeout: 60_000 }).toMatch(/copy-v1\.mp4$/);
+			expect(await m.storage.exists(bare)).toBe(false);
+			const marked = copy('v3')!;
+			expect(await m.video.probe(marked)).toMatchObject({
+				width: 2560,
+				height: 1440,
+				codec: 'h264'
+			});
+			expect(row('v3').copyTries).toBe(0);
+
+			// As disposable as the rest, but not worth taking the video off the page for.
+			rmSync(marked);
+			expect(await m.worker.requeueMissing()).toBe(0);
+			expect(m.store.listCopiesToMake()).toEqual(['v3']);
+			m.worker.schedule();
+			await expect.poll(() => copy('v3'), { timeout: 60_000 }).toBe(marked);
+
+			// Nobody can download it any more.
+			set({ downloadsEnabled: false });
+			await expect.poll(() => copy('v3')).toBeNull();
+			await expect.poll(() => m.storage.exists(marked)).toBe(false);
+		}
+	);
+
+	it.skipIf(noFfmpeg)('that are new do not wait for the copy of another', async () => {
+		await watermark();
+		set({ watermark: true, zipEnabled: true });
+		await add('long', 'pending', 0, film('1920x1080', 20));
+		m.worker.schedule();
+		await expect.poll(() => row('long').copyTries, { timeout: 60_000 }).toBe(1);
+
+		await add('new', 'pending', 0, film('320x180', 1));
+		m.worker.schedule();
+		await expect.poll(() => status('new'), { timeout: 30_000 }).toBe('ready');
+		expect(copy('long')).toBeNull();
+
+		await expect.poll(() => copy('long'), { timeout: 60_000 }).toMatch(/copy-v1/);
+		await expect.poll(() => copy('new'), { timeout: 30_000 }).toMatch(/copy-v1/);
+	});
+
+	it('get no more copies after a few that failed', async () => {
+		await watermark();
+		await add('bad', 'ready', 0, Buffer.from('not a film'));
+		m.db.update(m.schema.photos).set({ mark: 'v1' }).run();
+		set({ watermark: true, downloadsEnabled: true });
+		await expect.poll(() => row('bad').copyTries, { timeout: 20_000 }).toBe(3);
+		expect(m.store.listCopiesToMake()).toEqual([]);
+
+		set({ downloadsEnabled: false });
+		await expect.poll(() => row('bad').copyTries).toBe(0);
 	});
 
 	it('are given up on when the server has stopped on one twice', async () => {
