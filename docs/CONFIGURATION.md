@@ -105,7 +105,16 @@ Videos are made one at a time, at a low priority, and photographs go past them i
 
 A 4K HDR video takes about 600 MB of memory while it is being made, on top of the gallery's own. If systemd limits the service's memory, allow for that and add `OOMPolicy=continue` to the unit. Otherwise running out stops the gallery, and not only the video. A video that stops the server twice is given up on, and says so.
 
-Downloads give the original, unless the collection removes metadata or has a watermark. Then they give the 1080p film.
+### Downloading them
+
+Visitors download the original, one at a time or in the ZIP. Where the collection has a watermark or removes metadata, they get a copy made for that instead, once everything else has been processed:
+
+- **Metadata removed:** the same picture and sound in a new file, so nothing is lost. It takes seconds.
+- **Watermark:** made again as high-quality H.264 at its own size, up to 4K. HDR is brought down to ordinary brightness. Expect ten to twenty times the length of a 4K video. It gives way to anything you upload meanwhile, and starts again afterwards.
+
+Until a copy is ready, visitors get the 1080p film, and you see on the collection's page that it is being made. Copies are about as large as the originals, and are removed when the downloads are switched off.
+
+The watermarked copy of a 4K video takes about 800 MB of memory, or 1.1 GB when it is HDR, on top of the gallery's own. With less than that, visitors keep getting the film. After three failures it is left at that; switching the collection's downloads off and on tries again.
 
 ## People
 
@@ -170,7 +179,7 @@ Nothing is lost by changing your mind later: delete `derivatives/` and restart, 
 
 Made in the site settings (words, or a picture with a see-through background) and switched on for each collection in its own settings. There is one watermark for the whole site.
 
-It goes on every rendition 640 pixels wide or more, and on what visitors download from that collection. Your originals are never changed, and what you download yourself while signed in does not carry it.
+It goes on every rendition 640 pixels wide or more, and on what visitors download from that collection, which is at full size. Your originals are never changed, and what you download yourself while signed in does not carry it.
 
 Switching it on, changing it or removing it makes the renditions again from the originals, a photograph at a time and behind anything you are uploading. The gallery stays up while that happens, showing each photograph as it was until its new files are ready. Reckon on a few seconds for each photograph on a small server. If a CDN sits in front of the gallery, an address somebody already had can go on showing the picture without its watermark for up to an hour.
 
