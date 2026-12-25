@@ -220,6 +220,43 @@ describe('the worker', () => {
 		expect(await pixel(900)).toBe(before);
 	});
 
+	it('finds out how large a photograph is when it has to be made again to be downloaded', async () => {
+		const size = () => {
+			const { downloadBytes, downloadAs } = m.db.select().from(m.schema.photos).get()!;
+			return { downloadBytes, downloadAs };
+		};
+		const set = (values: Partial<typeof m.schema.collections.$inferInsert>) => {
+			m.db.update(m.schema.collections).set(values).run();
+			m.worker.schedule();
+		};
+		await add('p1');
+		await processed('p1');
+		set({ stripExifOnDownload: true });
+		// Nobody can download it.
+		expect(m.store.listToMeasure()).toEqual([]);
+
+		set({ downloadsEnabled: true });
+		expect(m.store.listToMeasure()).toEqual(['p1']);
+		await vi.waitFor(() => expect(m.store.listToMeasure()).toEqual([]), { timeout: 10_000 });
+		const plain = size();
+		expect(plain).toEqual({ downloadBytes: expect.any(Number), downloadAs: '' });
+
+		const image = await sharp({
+			create: { width: 200, height: 100, channels: 4, background: 'red' }
+		})
+			.png()
+			.toBuffer();
+		const mark = { image, position: 'centre', size: 50, opacity: 100, version: 'v1' } as const;
+		m.db
+			.insert(m.schema.watermarks)
+			.values({ userId: 'u1', text: '', ...mark })
+			.run();
+		set({ watermark: true });
+		await vi.waitFor(() => expect(size().downloadAs).toBe('v1'), { timeout: 10_000 });
+		expect(size().downloadBytes).not.toBe(plain.downloadBytes);
+		expect(m.store.listToMeasure()).toEqual([]);
+	});
+
 	it('gives up on a watermark when the original has gone', async () => {
 		await add('p1');
 		await processed('p1');

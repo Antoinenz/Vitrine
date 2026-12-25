@@ -292,6 +292,13 @@ export const photos = sqliteTable(
 		copyKey: text('copy_key'),
 		/** How often making that was begun, so that it is not begun for ever. */
 		copyTries: integer('copy_tries').notNull().default(0),
+		/**
+		 * How large a photograph is once it has been made again for visitors to
+		 * download, and with which watermark that was: a version, or empty for none.
+		 * Making it differently means forgetting these.
+		 */
+		downloadBytes: integer('download_bytes'),
+		downloadAs: text('download_as'),
 
 		/** ThumbHash bytes, base64. ~25 bytes: inlined, so placeholders cost no request. */
 		thumbhash: text('thumbhash'),

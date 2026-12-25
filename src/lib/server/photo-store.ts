@@ -215,6 +215,9 @@ export function listWronglyMarked(
 const givesCopies = sql`(${collections.downloadsEnabled} or ${collections.zipEnabled})
 	and (${collections.stripExifOnDownload} or ${photos.mark} is not null)`;
 
+const rightlyMarked = sql`${photos.mark} is
+	case when ${collections.watermark} then ${watermarks.version} end`;
+
 /** Something that stops it every time would otherwise be begun for ever. */
 const MOST_TRIES = 3;
 
@@ -239,8 +242,34 @@ export function listCopiesToMake(collectionId?: string): string[] {
 				photoNotTrashed,
 				isNull(collections.deletedAt),
 				givesCopies,
-				sql`${photos.mark} is case when ${collections.watermark} then ${watermarks.version} end`,
+				rightlyMarked,
 				collectionId ? eq(photos.collectionId, collectionId) : undefined
+			)
+		)
+		.orderBy(asc(photos.createdAt))
+		.all()
+		.map(({ id }) => id);
+}
+
+/**
+ * Photographs visitors can take away, but not as they were uploaded, whose size
+ * when they do is not known yet.
+ */
+export function listToMeasure(): string[] {
+	return db
+		.select({ id: photos.id })
+		.from(photos)
+		.innerJoin(collections, eq(photos.collectionId, collections.id))
+		.leftJoin(watermarks, eq(watermarks.userId, collections.ownerId))
+		.where(
+			and(
+				eq(photos.kind, 'photo'),
+				eq(photos.status, 'ready'),
+				photoNotTrashed,
+				isNull(collections.deletedAt),
+				givesCopies,
+				rightlyMarked,
+				sql`${photos.downloadAs} is not coalesce(${photos.mark}, '')`
 			)
 		)
 		.orderBy(asc(photos.createdAt))
