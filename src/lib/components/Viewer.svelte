@@ -22,6 +22,7 @@
 		index,
 		collectionTitle,
 		downloadsEnabled = false,
+		onCaption,
 		onClose,
 		onIndexChange
 	}: {
@@ -29,6 +30,8 @@
 		index: number;
 		collectionTitle: string;
 		downloadsEnabled?: boolean;
+		/** Asks for the caption to be edited. Only for whoever may. */
+		onCaption?: (photoId: string) => void;
 		onClose: () => void;
 		onIndexChange: (index: number) => void;
 	} = $props();
@@ -663,6 +666,8 @@
 		// in history, moving between desktops. Shift is left out because "+" needs
 		// it on most keyboards.
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
+		// A dialog in front of the photograph, with somebody writing in it.
+		if ((event.target as Element).closest?.('dialog')) return;
 		// Clicked into, the player has keys of its own: seeking, and the volume.
 		if (filmEl && event.target === filmEl && event.key !== 'Escape') return;
 
@@ -705,6 +710,12 @@
 				break;
 			case 'i':
 				showMetadata = !showMetadata;
+				break;
+			case 'c':
+				if (!onCaption) return;
+				// Or it would be the first letter of what is written.
+				event.preventDefault();
+				onCaption(photo.id);
 				break;
 			case 'Home':
 				event.preventDefault();
@@ -778,6 +789,11 @@
 					title="Details (i)"
 				>
 					Details
+				</button>
+			{/if}
+			{#if onCaption}
+				<button type="button" onclick={() => onCaption(photo.id)} title="Caption (c)">
+					{photo.caption ? 'Edit caption' : 'Add caption'}
 				</button>
 			{/if}
 			{#if downloadsEnabled}
@@ -1222,14 +1238,22 @@
 	}
 
 	.info {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
 		padding: 0.75rem 1.25rem 0;
 		max-width: 42rem;
 		margin-inline: auto;
-		text-align: center;
 	}
 
+	/* A short one is in the middle, and a long one reads from the left. It never
+	   takes more than a quarter of the window from the photograph. */
 	.caption {
 		margin: 0;
+		max-height: 25svh;
+		overflow-y: auto;
+		white-space: pre-line;
+		overflow-wrap: anywhere;
 		font-size: 0.85rem;
 		line-height: 1.5;
 		color: #d6d1cb;

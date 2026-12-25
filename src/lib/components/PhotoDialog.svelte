@@ -1,21 +1,25 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
 	import Modal from './Modal.svelte';
+	import { ALT_LENGTH, CAPTION_LENGTH } from '$lib/caption';
 	import { humanSize } from '$lib/human-size';
+	import { refreshPage } from '$lib/refresh-page';
+	import type { OwnerPhoto } from '$lib/server/photo-store';
+	import type { PhotoView } from '$lib/server/photos';
 
 	/** The words that go with one photograph. */
 	let {
+		slug,
 		photo,
+		own,
 		onClose
 	}: {
-		photo: {
-			id: string;
-			name: string;
-			bytes: number;
-			caption: string;
-			altText: string;
-			thumbSrc: string;
-		} | null;
+		/** Of the collection it is in. */
+		slug: string;
+		/** Open for as long as there is one. */
+		photo: PhotoView | undefined;
+		own: OwnerPhoto | undefined;
 		onClose: () => void;
 	} = $props();
 
@@ -27,19 +31,24 @@
 	});
 </script>
 
-<Modal open={photo !== null} {onClose} title="Caption">
-	{#if photo}
+<Modal open={!!(photo && own)} {onClose} title="Caption">
+	{#if photo && own}
 		{#key photo.id}
 			<form
 				method="POST"
-				action="?/describe"
+				action="{resolve('/c/[slug]', { slug })}?/describe"
 				use:enhance={() => {
 					busy = true;
 					return async ({ result, update }) => {
-						await update({ reset: false });
+						if (result.type === 'success') {
+							await refreshPage();
+							onClose();
+						} else if (result.type === 'failure') {
+							message = String(result.data?.message ?? '');
+						} else {
+							await update({ reset: false });
+						}
 						busy = false;
-						if (result.type === 'failure') message = String(result.data?.message ?? '');
-						else if (result.type !== 'error') onClose();
 					};
 				}}
 			>
@@ -48,8 +57,8 @@
 				<div class="which">
 					<img src={photo.thumbSrc} alt="" />
 					<p>
-						<span class="name">{photo.name}</span>
-						<span class="hint">{humanSize(photo.bytes)}</span>
+						<span class="name">{own.name}</span>
+						<span class="hint">{humanSize(own.bytes)}</span>
 					</p>
 				</div>
 
@@ -59,11 +68,25 @@
 
 				<label for="caption">Caption</label>
 				<!-- svelte-ignore a11y_autofocus -->
-				<input id="caption" name="caption" value={photo.caption} maxlength="500" autofocus />
-				<p class="hint">Shown under the photograph.</p>
+				<textarea
+					id="caption"
+					name="caption"
+					rows="6"
+					value={photo.caption}
+					maxlength={CAPTION_LENGTH}
+					autofocus
+					onkeydown={(event) => {
+						if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+						event.preventDefault();
+						event.currentTarget.form?.requestSubmit();
+					}}></textarea>
+				<p class="hint">
+					The first line is shown in the grid, and all of it under the open
+					{photo.video ? 'video' : 'photograph'}.
+				</p>
 
 				<label for="altText">Description for screen readers</label>
-				<input id="altText" name="altText" value={photo.altText} maxlength="500" />
+				<input id="altText" name="altText" value={own.altText} maxlength={ALT_LENGTH} />
 				<p class="hint">What is in the picture, for someone who cannot see it. Not shown.</p>
 
 				<div class="actions">
@@ -108,7 +131,9 @@
 		color: var(--color-ink-muted);
 	}
 
-	input {
+	input,
+	textarea {
+		display: block;
 		width: 100%;
 		font: inherit;
 		padding: 0.5rem 0.6rem;
@@ -117,7 +142,13 @@
 		color: var(--color-ink);
 	}
 
-	input:focus-visible {
+	textarea {
+		resize: vertical;
+		line-height: 1.5;
+	}
+
+	input:focus-visible,
+	textarea:focus-visible {
 		outline: 2px solid var(--color-accent);
 		outline-offset: 1px;
 	}
