@@ -17,6 +17,7 @@ import {
 } from '../storage';
 import { hasOriginal, withOriginal } from '../originals';
 import { sendSoon } from '../moving';
+import { remade } from '../downloads';
 import { processImage, renderOne, widthsFor } from './process';
 import { readable } from './heic';
 import { extractExif } from './exif';
@@ -25,6 +26,7 @@ import type { Mark } from './mark';
 import {
 	forgetIdleCopies,
 	listCopiesToMake,
+	listToMeasure,
 	listWronglyMarked,
 	photoNotTrashed,
 	watermarkFor
@@ -388,6 +390,34 @@ async function copyOne(photoId: string, { signal }: AbortController): Promise<vo
 	if (!kept) await deleteDerivative(key);
 }
 
+/** The photograph being measured, and those that could not be. */
+let measuring: string | null = null;
+const unmeasurable = new Set<string>();
+
+/**
+ * The next photograph to find the download size of, when there is nothing else at
+ * all to do.
+ *
+ * It is made again for that and thrown away: keeping them would take as much room
+ * as the originals do.
+ */
+function claimToMeasure(): string | null {
+	if (measuring || filming.size > 0) return null;
+	measuring = listToMeasure().find((id) => !unmeasurable.has(id)) ?? null;
+	return measuring;
+}
+
+async function measureOne(photoId: string): Promise<void> {
+	const photo = db
+		.select()
+		.from(photos)
+		.where(and(eq(photos.id, photoId), photoNotTrashed))
+		.get();
+	const mark = watermarkFor(photoId);
+	// Asked for again if it is about to carry another watermark.
+	if (photo && (mark?.version ?? null) === photo.mark) await remade(photo, mark);
+}
+
 async function processPhoto(path: string, mark: Mark | null) {
 	const buffer = await readFile(path);
 	const [processed, { exif }] = await Promise.all([
@@ -511,17 +541,29 @@ async function drain(): Promise<void> {
 		const queued = claimNext();
 		const marked = queued ? null : claimWronglyMarked();
 		const copied = queued || marked ? null : claimCopy();
-		const photoId = queued ?? marked ?? copied;
+		const measured = queued || marked || copied ? null : claimToMeasure();
+		const photoId = queued ?? marked ?? copied ?? measured;
 		if (!photoId) return;
 
 		running++;
 		if (marked) marking.add(photoId);
-		void (copied ? copyOne(photoId, copying!) : processOne(photoId))
+		const work = copied
+			? copyOne(photoId, copying!)
+			: measured
+				? measureOne(photoId)
+				: processOne(photoId);
+		void work
 			.catch((err: unknown) => {
 				const message = err instanceof Error ? err.message : String(err);
 				if (copied) {
 					// Visitors get the film instead. Tried again, a few times.
 					console.error(`[vitrine] Could not make a full-size copy of ${photoId}: ${message}`);
+					return;
+				}
+				if (measured) {
+					// Its download button gives the name alone.
+					console.error(`[vitrine] Could not measure the download of ${photoId}: ${message}`);
+					unmeasurable.add(photoId);
 					return;
 				}
 				if (!queued) {
@@ -545,6 +587,7 @@ async function drain(): Promise<void> {
 				marking.delete(photoId);
 				filming.delete(photoId);
 				if (copied) copying = null;
+				if (measured) measuring = null;
 				// A slot freed up; there may be more waiting.
 				schedule();
 			});

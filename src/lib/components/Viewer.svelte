@@ -5,7 +5,9 @@
 	import { detailPanel } from '$lib/motion/entrance';
 	import { playPhotoOpen } from '$lib/motion/photo-open';
 	import { lasting } from '$lib/video';
+	import { PAUSE_MS, pinched, pixels, Swipe, WheelKind } from '$lib/wheel';
 	import { motion } from '$lib/motion/live.svelte';
+	import FileTip from './FileTip.svelte';
 	import { browser } from '$app/environment';
 	import type { PhotoView } from '$lib/server/photos';
 
@@ -61,14 +63,22 @@
 		panY = 0;
 	}
 
-	/** Clamps panning so the image can never be dragged off screen entirely. */
-	function clampPan() {
-		if (!containerEl) return;
-		const rect = containerEl.getBoundingClientRect();
-		const maxX = (rect.width * (zoom - 1)) / 2;
-		const maxY = (rect.height * (zoom - 1)) / 2;
-		panX = Math.max(-maxX, Math.min(maxX, panX));
-		panY = Math.max(-maxY, Math.min(maxY, panY));
+	const within = (value: number, most: number) => Math.max(-most, Math.min(most, value));
+
+	/**
+	 * Moves the photograph, and stops at its own edges.
+	 *
+	 * Its own, and not those of the stage it is fitted into, or a portrait could be
+	 * pushed aside until there was nothing but the dark beside it to see. Zooming in
+	 * near an edge can leave it past there already. Then it only goes back.
+	 */
+	function panTo(x: number, y: number) {
+		if (!stageEl) return;
+		const { clientWidth, clientHeight } = stageEl;
+		const fit = Math.min(clientWidth / photo.width, clientHeight / photo.height);
+		const spare = (drawn: number, room: number) => Math.max(0, (drawn * fit * zoom - room) / 2);
+		panX = within(x, Math.max(spare(photo.width, clientWidth), Math.abs(panX)));
+		panY = within(y, Math.max(spare(photo.height, clientHeight), Math.abs(panY)));
 	}
 
 	/**
@@ -80,9 +90,12 @@
 		if (photo.video) return;
 		const next = Math.max(1, Math.min(MAX_ZOOM, zoom * factor));
 		if (next === zoom) return;
+		landNow();
 
-		if (containerEl && clientX !== undefined && clientY !== undefined) {
-			const rect = containerEl.getBoundingClientRect();
+		if (stageEl && clientX !== undefined && clientY !== undefined) {
+			// The stage, which the photograph is in the middle of. The window is not:
+			// there is more below it than above.
+			const rect = stageEl.getBoundingClientRect();
 			const offsetX = clientX - rect.left - rect.width / 2;
 			const offsetY = clientY - rect.top - rect.height / 2;
 			const ratio = next / zoom;
@@ -90,19 +103,108 @@
 			panY = offsetY - (offsetY - panY) * ratio;
 		}
 
+		// Back in its place by the time it is back to its own size.
 		zoom = next;
-		if (zoom === 1) {
-			panX = 0;
-			panY = 0;
-		} else {
-			clampPan();
-		}
+		panX = within(panX, ((stageEl?.clientWidth ?? 0) * (zoom - 1)) / 2);
+		panY = within(panY, ((stageEl?.clientHeight ?? 0) * (zoom - 1)) / 2);
 	}
 
-	function onWheel(event: WheelEvent) {
-		event.preventDefault();
-		zoomAt(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX, event.clientY);
+	// --- wheel and trackpad -------------------------------------------------
+
+	const wheel = new WheelKind();
+	const swipe = new Swipe();
+
+	/** How far two fingers have pulled the photograph towards the next one. */
+	let pulled = $state(0);
+
+	/** Whether it is following the fingers, and so must not ease after them. */
+	let following = $state(false);
+	let letGo: ReturnType<typeof setTimeout> | undefined;
+
+	function follow(hold = true) {
+		following = hold;
+		clearTimeout(letGo);
+		letGo = setTimeout(() => {
+			following = false;
+			pulled = 0;
+		}, PAUSE_MS);
 	}
+
+	$effect(() => () => clearTimeout(letGo));
+
+	/**
+	 * A mouse wheel zooms, and so does a pinch, by as much as the fingers move. Two
+	 * fingers move a photograph that is zoomed in, and otherwise go on to the next.
+	 */
+	function onWheel(event: WheelEvent) {
+		// A pinch arrives with Ctrl held, and would make the whole page larger.
+		if (event.ctrlKey) {
+			event.preventDefault();
+			follow();
+			pulled = 0;
+			zoomAt(pinched(event), event.clientX, event.clientY);
+			return;
+		}
+		// These scroll by themselves.
+		if ((event.target as Element).closest('.filmstrip, .info')) return;
+
+		// Two fingers sideways would otherwise be the browser going back a page.
+		event.preventDefault();
+		if (wheel.isMouse(event)) {
+			zoomAt(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX, event.clientY);
+			return;
+		}
+
+		if (zoomed) {
+			follow();
+			const { x, y } = pixels(event);
+			panTo(panX - x, panY - y);
+			// What is left of this movement is not for the next photograph.
+			swipe.reset();
+			return;
+		}
+
+		const moved = swipe.push(event);
+		const next = index + (moved.step || Math.sign(moved.pulled));
+		// At either end it gives a little, and comes back.
+		const more = next >= 0 && next < photos.length;
+		pulled = more ? moved.pulled : moved.pulled / 4;
+		follow(pulled !== 0);
+		if (moved.step) go(next);
+	}
+
+	/**
+	 * A pinch in Safari on a Mac, which has events of its own for it.
+	 *
+	 * Not where the screen itself is touched: iPhones send these too, along with
+	 * the touches that are already listened to.
+	 */
+	$effect(() => {
+		const el = containerEl;
+		if (!el || !('GestureEvent' in window) || navigator.maxTouchPoints > 0) return;
+
+		type Pinch = Event & { scale: number; clientX: number; clientY: number };
+		let before = 1;
+		const start = (event: Event) => {
+			event.preventDefault();
+			before = 1;
+		};
+		const change = (event: Event) => {
+			event.preventDefault();
+			const { scale, clientX, clientY } = event as Pinch;
+			follow();
+			pulled = 0;
+			zoomAt(scale / before, clientX, clientY);
+			before = scale;
+		};
+
+		el.addEventListener('gesturestart', start);
+		el.addEventListener('gesturechange', change);
+		return () => {
+			el.removeEventListener('gesturestart', start);
+			el.removeEventListener('gesturechange', change);
+		};
+	});
 
 	function onPointerDown(event: PointerEvent) {
 		if (!zoomed) return;
@@ -113,9 +215,10 @@
 
 	function onPointerMove(event: PointerEvent) {
 		if (!dragging) return;
-		panX = dragStart.panX + (event.clientX - dragStart.x);
-		panY = dragStart.panY + (event.clientY - dragStart.y);
-		clampPan();
+		panTo(
+			dragStart.panX + (event.clientX - dragStart.x),
+			dragStart.panY + (event.clientY - dragStart.y)
+		);
 	}
 
 	function onPointerUp(event: PointerEvent) {
@@ -388,16 +491,39 @@
 		onIndexChange(next);
 	}
 
+	/**
+	 * Gives the photograph's `transform` back to the stylesheet.
+	 *
+	 * GSAP leaves its last value on the element, where it wins over the rule that
+	 * zooms and pans. Every animation has to end here, or the photograph it brought
+	 * in can no longer be zoomed.
+	 */
+	function handBack() {
+		if (!imageEl) return;
+		gsap.set(imageEl, { clearProps: 'transform,opacity' });
+		imageEl.classList.remove('flying');
+	}
+
+	/** Ends an arrival early, for someone who is already zooming in. */
+	function landNow() {
+		if (!imageEl || gsap.getTweensOf(imageEl).length === 0) return;
+		gsap.killTweensOf(imageEl);
+		handBack();
+	}
+
 	/** Slides the newly-shown photograph in from the direction of travel. */
 	$effect(() => {
 		void index;
 		const direction = slideFrom;
 		if (!direction || prefersReducedMotion() || !imageEl) return;
 
+		// From where it belongs, and not from wherever the last one was zoomed to.
+		landNow();
+		imageEl.classList.add('flying');
 		gsap.fromTo(
 			imageEl,
-			{ xPercent: 6 * direction, opacity: 0 },
-			{ xPercent: 0, opacity: 1, duration: 0.3, ease: MOTION.ease, overwrite: 'auto' }
+			{ x: 0, y: 0, scale: 1, xPercent: 6 * direction, opacity: 0 },
+			{ xPercent: 0, opacity: 1, duration: 0.3, ease: MOTION.ease, onComplete: handBack }
 		);
 	});
 
@@ -409,7 +535,16 @@
 			gsap.fromTo(
 				imageEl,
 				{ scale: 0.94, opacity: 0 },
-				{ scale: 1, opacity: 1, duration: 0.34, ease: 'power3.out' }
+				{
+					scale: 1,
+					opacity: 1,
+					duration: 0.34,
+					ease: 'power3.out',
+					// Unless it is still on its way from the grid, which ends the same way.
+					onComplete: () => {
+						if (!imageEl?.classList.contains('flying')) handBack();
+					}
+				}
 			);
 		}
 	});
@@ -775,6 +910,7 @@
 	aria-label="{collectionTitle} — {noun} {index + 1} of {photos.length}"
 	tabindex="-1"
 	onclick={onBackdropClick}
+	onwheel={onWheel}
 	bind:this={containerEl}
 >
 	<header>
@@ -797,13 +933,12 @@
 				</button>
 			{/if}
 			{#if downloadsEnabled}
-				<a
-					href={resolve('/api/photos/[photoId]/download', { photoId: photo.id })}
-					download
-					title="Download"
-				>
-					Download
-				</a>
+				{@const href = resolve('/api/photos/[photoId]/download', { photoId: photo.id })}
+				<FileTip {href} align="end">
+					{#snippet children(tip)}
+						<a {href} download aria-describedby={tip}>Download</a>
+					{/snippet}
+				</FileTip>
 			{/if}
 			<button type="button" onclick={animateClose} title="Close (Esc)" class="close">Close</button>
 		</div>
@@ -821,8 +956,8 @@
 		class="stage"
 		class:zoomed
 		class:dragging
+		class:following
 		bind:this={stageEl}
-		onwheel={onWheel}
 		onpointerdown={(e) => {
 			onPointerDown(e);
 			onSwipeStart(e);
@@ -844,7 +979,7 @@
 			decoding={displaySrc === previewSrc ? 'async' : 'sync'}
 			src={displaySrc}
 			alt={photo.alt}
-			style:--pan-x="{panX}px"
+			style:--pan-x="{panX - pulled}px"
 			style:--pan-y="{panY}px"
 			style:--zoom={zoom}
 			style:visibility={loadState === 'ready' ? 'visible' : 'hidden'}
@@ -1115,7 +1250,7 @@
 	}
 
 	/*
-	 * Panning must track the pointer exactly, and the opening flight is animated
+	 * Panning must track the pointer exactly, or the fingers, and the opening flight is animated
 	 * by GSAP a frame at a time.
 	 *
 	 * That second case was a real bug rather than a precaution. GSAP wrote a new
@@ -1125,6 +1260,7 @@
 	 * looked as though it played twice.
 	 */
 	.stage.dragging img,
+	.stage.following img,
 	/* `:global`, because `flying` is added by the animation module at runtime and
 	   Svelte prunes scoped selectors it cannot find in the markup. Still confined
 	   to this component by the `.stage img` part of the selector. */
@@ -1318,6 +1454,8 @@
 		display: flex;
 		gap: 0.4rem;
 		overflow-x: auto;
+		/* Reaching the end of it is not going back a page. */
+		overscroll-behavior-x: contain;
 		/*
 		 * Half the strip's width of empty space at each end.
 		 *

@@ -16,6 +16,7 @@
 	import CollectionSettings from '$lib/components/CollectionSettings.svelte';
 	import ContextMenu from '$lib/components/ContextMenu.svelte';
 	import FailedPhotos from '$lib/components/FailedPhotos.svelte';
+	import FileTip from '$lib/components/FileTip.svelte';
 	import PhotoDialog from '$lib/components/PhotoDialog.svelte';
 	import { setDropTarget } from '$lib/upload/target.svelte';
 	import { refreshWhile } from '$lib/upload/refresh.svelte';
@@ -555,9 +556,12 @@
 		{countOf(data.photos.length - videos, videos)}
 		{#if c.zipEnabled && data.photos.length > 0}
 			<span class="sep">·</span>
-			<a class="zip" href={resolve('/api/collections/[slug]/download', { slug: c.slug })}>
-				Download all
-			</a>
+			{@const zip = resolve('/api/collections/[slug]/download', { slug: c.slug })}
+			<FileTip href={zip}>
+				{#snippet children(tip)}
+					<a class="zip" href={zip} aria-describedby={tip}>Download all</a>
+				{/snippet}
+			</FileTip>
 		{/if}
 		{#if processing > 0}
 			<span class="sep">·</span>

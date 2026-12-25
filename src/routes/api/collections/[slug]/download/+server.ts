@@ -1,27 +1,17 @@
 import { error } from '@sveltejs/kit';
 import { createReadStream } from 'node:fs';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 // archiver 8 is pure ESM and exports format classes rather than the callable
 // factory older versions had; `import archiver from 'archiver'` fails to build.
 import { ZipArchive } from 'archiver';
-import { and, asc, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
-import { galleryOwner } from '$lib/server/owner';
-import { db } from '$lib/server/db';
-import { photos } from '$lib/server/db/schema';
+import type { Photo } from '$lib/server/db/schema';
 import { derivativePath, exists } from '$lib/server/storage';
-import { videoToHandOut } from '$lib/server/downloads';
-import { hasOriginal, openOriginal, withOriginal } from '$lib/server/originals';
-import { collectionAccess } from '$lib/server/access';
+import { collectionToDownload, handOut, remade, type HandOut } from '$lib/server/downloads';
+import { hasOriginal, openOriginal } from '$lib/server/originals';
 import { rateLimit, LIMITS } from '$lib/server/rate-limit';
-import { slugify } from '$lib/server/slug';
-import { findBySlug } from '$lib/server/collections';
-import { photoNotTrashed } from '$lib/server/photo-store';
-import { forDownload } from '$lib/server/images/process';
-import { markFor } from '$lib/server/marks';
+import { listReadyForCollection } from '$lib/server/photo-store';
 import { attachment } from '$lib/server/http';
 
 /** A buffer in pieces small enough for a stream to pause between them. */
@@ -40,38 +30,20 @@ function* chunks(buffer: Buffer, size = 64 * 1024) {
  * Entries are appended as they're read, so memory stays flat whether the
  * collection holds ten photographs or a thousand.
  */
-export const GET: RequestHandler = async ({ params, locals, cookies, getClientAddress }) => {
-	const owner = galleryOwner();
-	if (!owner) error(404);
-
-	const collection = findBySlug(owner.id, params.slug);
-
-	if (!collection) error(404);
-
-	// Whoever works on the gallery gets the files as they were uploaded.
-	const mayEdit = !!locals.user;
-	if (collectionAccess(collection, locals, cookies) !== 'granted') error(404);
-	// Re-checked server-side: this endpoint is reachable directly, so hiding the
-	// button on the page would not be access control.
-	if (!collection.zipEnabled && !mayEdit) error(404);
+export const GET: RequestHandler = async (event) => {
+	const { collection, terms, base } = collectionToDownload(event.params.slug, event);
 
 	/**
 	 * Building an archive reads every original from disk, so it is markedly more
 	 * expensive than any other request. Rate limited per address to stop one
 	 * client queueing several at once and starving everyone else.
 	 */
-	const limit = rateLimit(`zip:${getClientAddress()}`, LIMITS.zip.limit, LIMITS.zip.windowMs);
+	const limit = rateLimit(`zip:${event.getClientAddress()}`, LIMITS.zip.limit, LIMITS.zip.windowMs);
 	if (!limit.allowed) {
 		error(429, `Too many downloads. Try again in ${limit.retryAfterSeconds} seconds.`);
 	}
 
-	const rows = db
-		.select()
-		.from(photos)
-		.where(and(eq(photos.collectionId, collection.id), eq(photos.status, 'ready'), photoNotTrashed))
-		.orderBy(asc(photos.sortKey))
-		.all();
-
+	const rows = listReadyForCollection(collection.id);
 	if (rows.length === 0) error(404, 'This collection has no photographs to download.');
 
 	const archive = new ZipArchive({ store: true });
@@ -83,40 +55,25 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	 * name containing `../` is a directory-traversal write on extraction — the
 	 * "zip slip" class of bug, exploited on the *recipient's* machine.
 	 */
-	const base = slugify(collection.title) || 'collection';
 	const pad = String(rows.length).length;
 	const seen = new Set<string>();
-	// The artist gets their own work back without the watermark.
-	const mark = mayEdit ? null : markFor(collection);
-	const change = collection.stripExifOnDownload || !!mark;
-	type Entry = {
-		film: string | null;
-		original: string;
-		name: string;
-		date: Date;
-		reencode: boolean;
-	};
-	const entries: Entry[] = [];
+	const entries: { photo: Photo; file: HandOut; name: string }[] = [];
 
 	let index = 0;
 	for (const photo of rows) {
-		// A video that has to be without its metadata, or with a watermark, is not
-		// made here: that takes minutes, and has been done.
-		const film = photo.kind === 'video' && change && !mayEdit ? await videoToHandOut(photo) : null;
-		const reencode = change && photo.kind === 'photo';
+		const file = await handOut(photo, terms);
+		if (!file) continue;
 
 		index++;
-		const original = photo.originalName.replace(/[/\\]/g, '_').replace(/^\.+/, '');
-		// Stripped and watermarked photographs are re-encoded as JPEG, whatever they were.
-		const own = original.includes('.') ? original.slice(original.lastIndexOf('.')) : '.jpg';
-		const ext = film ? extname(film) : reencode ? '.jpg' : own;
+		const own = file.name.replace(/[/\\]/g, '_').replace(/^\.+/, '');
+		const ext = own.includes('.') ? own.slice(own.lastIndexOf('.')) : '.jpg';
 
 		let name = `${base}/${String(index).padStart(pad, '0')}${ext}`;
 		// Defensive: duplicate entry names make some extractors silently drop files.
 		while (seen.has(name)) name = `${base}/${String(index).padStart(pad, '0')}-${seen.size}${ext}`;
 		seen.add(name);
 
-		entries.push({ film, original: photo.storageKey, name, date: photo.createdAt, reencode });
+		entries.push({ photo, file, name });
 	}
 
 	/**
@@ -134,22 +91,20 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 	 */
 	let body: Readable | undefined;
 	async function fill() {
-		for (const { film, original, name, date, reencode } of entries) {
+		for (const { photo, file, name } of entries) {
+			const { film } = file;
 			// A row whose file has gone missing shouldn't abort the whole archive. Looked
 			// for one at a time, because in a bucket each is a request of its own.
-			if (!(await (film ? exists(derivativePath(film)) : hasOriginal(original)))) continue;
+			if (!(await (film ? exists(derivativePath(film)) : hasOriginal(photo.storageKey)))) continue;
 
 			if (film) {
 				body = createReadStream(derivativePath(film));
-			} else if (reencode) {
-				const cleaned = await withOriginal(original, async (path) =>
-					forDownload(await readFile(path), mark)
-				);
-				body = Readable.from(chunks(cleaned));
+			} else if (file.remake) {
+				body = Readable.from(chunks(await remade(photo, terms.mark)));
 			} else {
-				const file = await openOriginal(original);
-				if (!file) throw new Error(`${original} is not there any more`);
-				body = file.body;
+				const original = await openOriginal(photo.storageKey);
+				if (!original) throw new Error(`${photo.storageKey} is not there any more`);
+				body = original.body;
 			}
 			// The visitor may have cancelled in the meantime.
 			if (archive.destroyed) return void body.destroy();
@@ -157,7 +112,7 @@ export const GET: RequestHandler = async ({ params, locals, cookies, getClientAd
 			// An error in one is an error in the whole, and somebody has to hear it.
 			body.once('error', (err) => archive.destroy(err));
 			const written = once(archive, 'entry');
-			archive.append(body, { name, date });
+			archive.append(body, { name, date: photo.createdAt });
 			await written;
 		}
 		await archive.finalize();

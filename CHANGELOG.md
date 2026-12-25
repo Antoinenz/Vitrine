@@ -5,8 +5,11 @@ What is new in each version of Vitrine. The newest is at the top.
 ## Unreleased
 
 - **Captions** can be written while looking at a photograph or video, with several lines and room for a story. They are also what a shared link says about it.
+- **Trackpads** work in an open photograph as they do elsewhere: pinch to zoom where the pointer is, two fingers to move around in it, and two fingers sideways for the next one. A mouse wheel zooms as before.
+- **Download buttons say what they give** when the pointer is on them: the name of the file and its size.
 - **Videos download at full size**, up to 4K, from collections with a watermark or without metadata. Visitors used to get the 1080p version.
 - **Watermarked photographs keep all their colours** when they are downloaded.
+- **Fixed:** only the first photograph opened could be zoomed. Going on to the next while zoomed in left that one stuck at the same size.
 
 ## 0.1.0
 

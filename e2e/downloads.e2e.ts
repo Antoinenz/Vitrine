@@ -82,3 +82,64 @@ test('photographs behind a password are never offered to a shared cache', async 
 	await saveSettings(page, collection, { visibility: 'private' });
 	await visitor.dispose();
 });
+
+test('a download button says what it gives', async ({ page, browser }) => {
+	const collection = await makeCollection(page, 'Named Downloads');
+	const [first, second] = await upload(page, collection, [
+		{ name: 'IMG_3948.JPEG', body: await jpeg(1600, 1200, 'TELLTALE') },
+		{ name: 'Tūī & fern.png', body: await jpeg(1500, 1200) }
+	]);
+	const on = { visibility: 'unlisted', downloadsEnabled: 'on', zipEnabled: 'on' };
+	await saveSettings(page, collection, on);
+
+	const context = await browser.newContext({ baseURL: BASE });
+	const visitor = await context.newPage();
+	const said = (bytes: number) => `(${Math.round(bytes / 1024)} KB)`;
+	const sizeAt = async (url: string) => (await (await context.request.get(url)).body()).length;
+	const tip = visitor.getByRole('tooltip');
+
+	await visitor.goto(`/c/${collection.slug}`);
+	await visitor.waitForLoadState('networkidle');
+	await visitor.getByRole('link', { name: 'Download all' }).hover();
+	await expect(tip).toContainText('named-downloads.zip');
+	// What the files in it come to. The rest is a list of a few hundred bytes.
+	const { bytes } = await (
+		await context.request.get(`/api/collections/${collection.slug}/download/about`)
+	).json();
+	const zip = await sizeAt(`/api/collections/${collection.slug}/download`);
+	expect(zip - bytes).toBeGreaterThan(0);
+	expect(zip - bytes).toBeLessThan(1000);
+	await visitor.mouse.move(5, 5);
+	await expect(tip).toHaveCount(0);
+
+	await visitor.goto(`/c/${collection.slug}/${first}`);
+	await visitor.waitForLoadState('networkidle');
+	const button = visitor.getByRole('link', { name: 'Download' });
+	await button.hover();
+	const original = await sizeAt(`/api/photos/${first}/download`);
+	await expect(tip).toHaveText(`IMG_3948.JPEG ${said(original)}`);
+	await expect(button).toHaveAccessibleDescription(/^IMG_3948\.JPEG/);
+
+	// The next photograph, under a pointer that has not moved.
+	await visitor.keyboard.press('ArrowRight');
+	await expect(tip).toContainText('Tūī & fern.png');
+
+	// It is another file without its metadata: a JPEG, of another size.
+	await saveSettings(page, collection, { ...on, stripExifOnDownload: 'on' });
+	await visitor.goto(`/c/${collection.slug}/${second}`);
+	await visitor.waitForLoadState('networkidle');
+	await visitor.mouse.move(5, 5);
+	await button.hover();
+	const stripped = await sizeAt(`/api/photos/${second}/download`);
+	await expect(tip).toHaveText(`Tūī & fern.jpg ${said(stripped)}`);
+
+	// Names are not for anybody who cannot have the files.
+	await saveSettings(page, collection, { visibility: 'unlisted' });
+	for (const url of [
+		`/api/photos/${first}/download/about`,
+		`/api/collections/${collection.slug}/download/about`
+	]) {
+		expect((await context.request.get(url)).status()).toBe(404);
+	}
+	await context.close();
+});
