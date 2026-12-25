@@ -238,7 +238,7 @@ export function buildPhotoViews(
 			caption: photo.caption,
 			// Falls back to the caption so a photo without explicit alt text isn't
 			// announced as nothing at all.
-			alt: photo.altText || photo.caption || '',
+			alt: photo.altText || photo.caption.replace(/\s+/g, ' ').slice(0, 250),
 			sources: buildSources(photo, mine),
 			src: renditionUrl(photo, fallback),
 			maxWidth,

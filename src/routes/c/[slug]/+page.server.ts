@@ -14,6 +14,7 @@ import {
 	ownerView,
 	placeBetween
 } from '$lib/server/photo-store';
+import { ALT_LENGTH, CAPTION_LENGTH } from '$lib/caption';
 import { copiesLeft, markingLeft, retryPhoto, schedule } from '$lib/server/images/worker';
 import { canProcessVideo } from '$lib/server/images/video';
 import { findWatermark } from '$lib/server/marks';
@@ -170,14 +171,16 @@ export const actions: Actions = {
 	describe: async (event) => {
 		const { collection } = owned(event);
 		const data = await event.request.formData();
-		const words = (name: string) =>
+		const words = (name: string, most: number) =>
 			String(data.get(name) ?? '')
+				// A form sends the ends of lines the way Windows writes them.
+				.replaceAll('\r\n', '\n')
 				.trim()
-				.slice(0, 500);
+				.slice(0, most);
 
 		const saved = describePhoto(collection.id, String(data.get('photoId') ?? ''), {
-			caption: words('caption'),
-			altText: words('altText')
+			caption: words('caption', CAPTION_LENGTH),
+			altText: words('altText', ALT_LENGTH)
 		});
 		return saved ? { scope: 'photos' } : gone();
 	},

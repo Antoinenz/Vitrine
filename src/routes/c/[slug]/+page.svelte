@@ -263,11 +263,6 @@
 	}
 
 	let captioningId = $state<string | null>(null);
-	const captioning = $derived.by(() => {
-		const photo = data.photos.find((p) => p.id === captioningId);
-		const own = photo && data.owner?.photos[photo.id];
-		return own ? { ...own, id: photo.id, caption: photo.caption, thumbSrc: photo.thumbSrc } : null;
-	});
 
 	/**
 	 * Does something to the menu's photograph, having closed the menu.
@@ -612,7 +607,12 @@
 		contents={countOf(data.photos.length - videos + failed.length + processing, videos)}
 		onClose={closeSettings}
 	/>
-	<PhotoDialog photo={captioning} onClose={() => (captioningId = null)} />
+	<PhotoDialog
+		slug={c.slug}
+		photo={data.photos.find((p) => p.id === captioningId)}
+		own={captioningId ? data.owner.photos[captioningId] : undefined}
+		onClose={() => (captioningId = null)}
+	/>
 	<FailedPhotos open={showingFailed} {failed} onClose={() => (showingFailed = false)} />
 
 	<ContextMenu
@@ -849,7 +849,7 @@
 					{/if}
 				</a>
 				{#if photo.caption}
-					<figcaption>{photo.caption}</figcaption>
+					<figcaption>{photo.caption.split('\n', 1)[0]}</figcaption>
 				{/if}
 			</figure>
 		{/each}
@@ -862,6 +862,7 @@
 		index={openIndex}
 		collectionTitle={c.title}
 		downloadsEnabled={c.downloadsEnabled}
+		onCaption={data.mayEdit ? (id) => (captioningId = id) : undefined}
 		onIndexChange={stepPhoto}
 		onClose={closePhoto}
 	/>
@@ -1246,7 +1247,14 @@
 		margin: 0;
 	}
 
+	/* Its first line. All of it is under the photograph once it is open. */
 	figcaption {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
 		margin-top: 0.6rem;
 		font-size: 0.8rem;
 		line-height: 1.5;

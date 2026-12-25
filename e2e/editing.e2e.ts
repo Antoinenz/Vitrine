@@ -255,6 +255,59 @@ test('photographs are reordered and captioned where they are', async ({ page }) 
 	await expect(page.locator('figcaption')).toHaveText('Above the lake');
 });
 
+test('a caption is written while looking at the photograph', async ({ page, playwright }) => {
+	const collection = await makeCollection(page, 'Told Stories');
+	const [a, b] = await upload(page, collection, [
+		{ name: 'a.jpg', body: await jpeg() },
+		{ name: 'b.jpg', body: await jpeg() }
+	]);
+	await saveSettings(page, collection, { visibility: 'unlisted' });
+	await page.goto(`/c/${collection.slug}`);
+	await page.waitForLoadState('networkidle');
+	await page.locator(`[data-photo="${a}"] a`).click();
+
+	const viewer = page.getByRole('dialog', { name: /photograph 1 of 2/ });
+	const dialog = page.getByRole('dialog', { name: 'Caption' });
+	const field = dialog.getByLabel('Caption', { exact: true });
+	await viewer.getByRole('button', { name: 'Add caption' }).click();
+	await expect(field).toBeFocused();
+
+	// Every key the viewer has a use for, which are all needed to write.
+	await page.keyboard.type('i c - 0 + =');
+	await page.keyboard.press('ArrowLeft');
+	await page.keyboard.press('Home');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(viewer).toBeVisible();
+
+	await page.keyboard.press('c');
+	await expect(field).toHaveValue('');
+	const story = 'First light\n\nWe walked up in the dark, and it was worth it.';
+	await field.fill(story);
+	await field.press('Control+Enter');
+	await expect(dialog).toBeHidden();
+	await expect(viewer.locator('.caption')).toHaveText(story, { useInnerText: true });
+	await expect(page).toHaveURL(`/c/${collection.slug}/${a}`);
+	await expect(viewer.getByRole('button', { name: 'Edit caption' })).toBeVisible();
+	await expect(page.locator('figcaption')).toHaveText('First light');
+
+	// Opened by its own address, which is another page.
+	await page.goto(`/c/${collection.slug}/${b}`);
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('button', { name: 'Add caption' }).click();
+	await field.fill('The way down');
+	await dialog.getByRole('button', { name: 'Save' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(page.locator('.viewer .caption')).toHaveText('The way down');
+
+	const visitor = await playwright.request.newContext({ baseURL: BASE });
+	const html = await (await visitor.get(`/c/${collection.slug}/${a}`)).text();
+	expect(html).toContain('<meta property="og:description" content="First light');
+	expect(html).toContain('it was worth it.</p>');
+	expect(html).not.toMatch(/Edit caption|Add caption|a\.jpg/);
+	await visitor.dispose();
+});
+
 test('a photograph that cannot be processed says why, to the artist only', async ({
 	page,
 	playwright

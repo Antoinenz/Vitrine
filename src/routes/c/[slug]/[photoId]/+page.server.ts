@@ -7,6 +7,7 @@ import { profiles } from '$lib/server/db/schema';
 import { collectionAccess } from '$lib/server/access';
 import { loadCollectionPhotos } from '$lib/server/photos';
 import { findBySlug } from '$lib/server/collections';
+import { ownerView } from '$lib/server/photo-store';
 
 /**
  * The photo viewer as a real, server-rendered route.
@@ -50,6 +51,8 @@ export const load: PageServerLoad = async ({ params, locals, cookies, url }) => 
 		},
 		photos,
 		index,
-		artist: { name: profile?.displayName ?? '' }
+		artist: { name: profile?.displayName ?? '' },
+		/** File names and the like, which a visitor must never receive. */
+		own: locals.user ? ownerView(collection.id).photos : null
 	};
 };
